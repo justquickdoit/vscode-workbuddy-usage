@@ -1,0 +1,151 @@
+export type ErrorCode =
+  | 'NO_DATA_SOURCE'
+  | 'AUTH_REQUIRED'
+  | 'AUTH_EXPIRED'
+  | 'RATE_LIMITED'
+  | 'API_ERROR'
+  | 'PARSE_DRIFT'
+  | 'NETWORK_ERROR';
+
+export type SourceMode = 'local' | 'api' | 'hybrid';
+export type CredentialSource = 'secret' | 'localSnapshot' | 'none';
+
+export interface Credentials {
+  uid: string;
+  accessToken: string;
+  refreshToken?: string;
+  source: string;
+}
+
+export interface UsageRecord {
+  ts: number;
+  requestId?: string;
+  sessionId?: string;
+  model?: string;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  totalTokens: number;
+  source: 'trace' | 'projects';
+}
+
+export interface BillingRow {
+  requestId: string;
+  credit: number;
+  model: string;
+  client: string;
+  requestTime: number;
+}
+
+export interface CreditPackage {
+  name: string;
+  code?: string;
+  remaining: number;
+  total: number;
+  expireAt?: number;
+  kind: 'paid' | 'free' | 'base' | 'gift' | 'other';
+}
+
+export interface CreditSummary {
+  remaining: number;
+  total: number;
+  used: number;
+  percent: number;
+  packages: CreditPackage[];
+  updatedAt: number;
+}
+
+export interface DayBucket {
+  date: string;
+  tokens: number;
+  input: number;
+  output: number;
+  cached: number;
+  calls: number;
+  credit: number;
+}
+
+export interface ModelBucket {
+  model: string;
+  tokens: number;
+  calls: number;
+}
+
+export interface RecentRow {
+  time: number;
+  requestId: string;
+  model: string;
+  tokens: number;
+  credit?: number;
+  source: 'trace' | 'projects' | 'billing';
+}
+
+export interface SourceHealth {
+  key: string;
+  ok: boolean;
+  message: string;
+  code?: ErrorCode;
+  checkedAt: number;
+}
+
+export interface UsageTotals {
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  totalTokens: number;
+  calls: number;
+}
+
+export interface TodayModelBucket {
+  model: string;
+  credit: number;
+  tokens: number;
+  calls: number;
+}
+
+export interface TodayUsage {
+  credit: number;
+  tokens: number;
+  input: number;
+  output: number;
+  calls: number;
+  byModel: TodayModelBucket[];
+}
+
+export interface UsageSnapshot {
+  generatedAt: number;
+  mode: SourceMode;
+  credits?: CreditSummary;
+  today: TodayUsage;
+  totals: UsageTotals;
+  byDay: DayBucket[];
+  byModel: ModelBucket[];
+  recent: RecentRow[];
+  health: SourceHealth[];
+  degraded: boolean;
+}
+
+export interface ExtensionSettings {
+  mode: SourceMode;
+  autoRefresh: boolean;
+  refreshIntervalSeconds: number;
+  refreshCooldownSeconds: number;
+  pauseWhenWindowUnfocused: boolean;
+  credentialSource: CredentialSource;
+  homeDir: string;
+  traceDir: string;
+  projectsDir: string;
+  authDir: string;
+  scanProjects: boolean;
+  scanDays: number;
+  statusBarEnabled: boolean;
+  statusBarFormat: 'creditsAndTokens' | 'credits' | 'tokens' | 'percent';
+  warnCreditsBelow: number;
+  warnUsagePercent: number;
+  maxRecentRows: number;
+  requestTimeoutMs: number;
+  apiRemainingPath: string;
+  apiTotalPath: string;
+  apiUsedPath: string;
+  officialUsageUrl: string;
+}

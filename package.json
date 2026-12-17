@@ -1,0 +1,227 @@
+{
+  "name": "workbuddy-usage",
+  "displayName": "WorkBuddy Usage",
+  "description": "在 VS Code 中展示 WorkBuddy 的积分余额、额度构成、Token 消耗与用量统计（本地优先、凭据安全）",
+  "version": "0.1.0",
+  "publisher": "local-dev",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Data Science"
+  ],
+  "keywords": [
+    "workbuddy",
+    "codebuddy",
+    "credits",
+    "token",
+    "usage"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onView:workbuddyUsage.panel"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "workbuddyUsage.refresh",
+        "title": "WorkBuddy Usage: 立即刷新"
+      },
+      {
+        "command": "workbuddyUsage.openDashboard",
+        "title": "WorkBuddy Usage: 打开用量面板"
+      },
+      {
+        "command": "workbuddyUsage.setCredentials",
+        "title": "WorkBuddy Usage: 设置 API 凭据"
+      },
+      {
+        "command": "workbuddyUsage.clearCredentials",
+        "title": "WorkBuddy Usage: 清除 API 凭据"
+      },
+      {
+        "command": "workbuddyUsage.clearCache",
+        "title": "WorkBuddy Usage: 清除本地缓存并全量重扫"
+      },
+      {
+        "command": "workbuddyUsage.openUsagePage",
+        "title": "WorkBuddy Usage: 打开官方用量页"
+      },
+      {
+        "command": "workbuddyUsage.copyDiagnostics",
+        "title": "WorkBuddy Usage: 复制诊断信息（已脱敏）"
+      }
+    ],
+    "configuration": {
+      "title": "WorkBuddy Usage",
+      "properties": {
+        "workbuddyUsage.mode": {
+          "type": "string",
+          "enum": ["local", "api", "hybrid"],
+          "default": "hybrid",
+          "markdownDescription": "数据源模式。`local` 只读本机文件；`api` 只查官方接口；`hybrid` 两者都用，Token 来自本地、余额/账单来自接口。"
+        },
+        "workbuddyUsage.autoRefresh": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否自动刷新。手动刷新始终可用。"
+        },
+        "workbuddyUsage.refreshIntervalSeconds": {
+          "type": "number",
+          "default": 60,
+          "minimum": 10,
+          "maximum": 86400,
+          "description": "自动刷新间隔（秒）。连续失败时按指数退避，最长 30 分钟。"
+        },
+        "workbuddyUsage.refreshCooldownSeconds": {
+          "type": "number",
+          "default": 15,
+          "minimum": 5,
+          "maximum": 120,
+          "description": "状态栏悬浮窗刷新按钮的点击冷却时间（秒），防止频繁点击。"
+        },
+        "workbuddyUsage.pauseWhenWindowUnfocused": {
+          "type": "boolean",
+          "default": true,
+          "description": "编辑器窗口未聚焦时跳过自动刷新，降低后台开销。"
+        },
+        "workbuddyUsage.credentialSource": {
+          "type": "string",
+          "enum": ["secret", "localSnapshot", "none"],
+          "default": "secret",
+          "markdownDescription": "凭据来源。`secret` = 通过命令录入并存入 VS Code SecretStorage（推荐）；`localSnapshot` = 只读 WorkBuddy 本地登录快照中的明文 token；`none` = 不访问任何凭据。"
+        },
+        "workbuddyUsage.homeDir": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "WorkBuddy 数据根目录，留空则使用 `~/.workbuddy`。支持 `~` 开头。"
+        },
+        "workbuddyUsage.traceDir": {
+          "type": "string",
+          "default": "",
+          "description": "trace 目录，留空则使用 <homeDir>/traces。"
+        },
+        "workbuddyUsage.projectsDir": {
+          "type": "string",
+          "default": "",
+          "description": "会话 jsonl 目录，留空则使用 <homeDir>/projects。"
+        },
+        "workbuddyUsage.authDir": {
+          "type": "string",
+          "default": "",
+          "description": "登录快照目录，留空则使用 %LOCALAPPDATA%\\CodeBuddyExtension\\Data\\Public\\auth。"
+        },
+        "workbuddyUsage.scanProjects": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否同时扫描 projects 下的会话 jsonl（用于请求级 Token 与 requestId）。"
+        },
+        "workbuddyUsage.scanDays": {
+          "type": "number",
+          "default": 30,
+          "minimum": 0,
+          "description": "仅统计最近 N 天的记录；0 表示全部历史。"
+        },
+        "workbuddyUsage.statusBarEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否显示状态栏入口。"
+        },
+        "workbuddyUsage.statusBarFormat": {
+          "type": "string",
+          "enum": ["creditsAndTokens", "credits", "tokens", "percent"],
+          "default": "creditsAndTokens",
+          "description": "状态栏显示格式。"
+        },
+        "workbuddyUsage.warnCreditsBelow": {
+          "type": "number",
+          "default": 200,
+          "description": "积分低于该值时状态栏转为警告样式；0 表示禁用。"
+        },
+        "workbuddyUsage.warnUsagePercent": {
+          "type": "number",
+          "default": 80,
+          "minimum": 1,
+          "maximum": 100,
+          "description": "已用额度占比达到该值时状态栏转为警告样式。"
+        },
+        "workbuddyUsage.maxRecentRows": {
+          "type": "number",
+          "default": 30,
+          "minimum": 1,
+          "maximum": 200,
+          "description": "面板中最近请求表格的最大行数。"
+        },
+        "workbuddyUsage.requestTimeoutMs": {
+          "type": "number",
+          "default": 10000,
+          "minimum": 1000,
+          "description": "官方接口请求超时（毫秒）。"
+        },
+        "workbuddyUsage.apiRemainingPath": {
+          "type": "string",
+          "default": "",
+          "description": "余额字段的 JSON 点路径覆盖值，如 data.remainingCredits。留空则自动识别。字段改名时优先改这里。"
+        },
+        "workbuddyUsage.apiTotalPath": {
+          "type": "string",
+          "default": "",
+          "description": "总额度字段的 JSON 点路径覆盖值。留空则自动识别。"
+        },
+        "workbuddyUsage.apiUsedPath": {
+          "type": "string",
+          "default": "",
+          "description": "已用额度字段的 JSON 点路径覆盖值。留空则由账单或总额减余额推导。"
+        },
+        "workbuddyUsage.officialUsageUrl": {
+          "type": "string",
+          "default": "https://www.codebuddy.cn/profile/usage",
+          "description": "官方用量页地址，用于“打开官方用量页”命令。"
+        }
+      }
+    },
+    "views": {
+      "explorer": [
+        {
+          "id": "workbuddyUsage.panel",
+          "name": "WorkBuddy 用量概览",
+          "contextualTitle": "WorkBuddy Usage"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "workbuddyUsage.refresh",
+          "when": "view == workbuddyUsage.panel",
+          "group": "navigation@1"
+        },
+        {
+          "command": "workbuddyUsage.openUsagePage",
+          "when": "view == workbuddyUsage.panel",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "workbuddyUsage.openDashboard",
+          "when": "false"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "npx --yes @vscode/vsce@3.6.0 package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}

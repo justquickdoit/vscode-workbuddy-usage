@@ -1,0 +1,291 @@
+import * as vscode from 'vscode';
+import { getSettings } from './config';
+import type {
+  BillingRow,
+  CreditSummary,
+  DayBucket,
+  RecentRow,
+  SourceHealth,
+  TodayModelBucket,
+  TodayUsage,
+  UsageRecord,
+  UsageSnapshot,
+  UsageTotals
+} from './types';
+import type { LocalTraceProvider } from './localTraceProvider';
+import type { WorkbuddyApiProvider } from './apiProvider';
+import type { SafeLogger } from './logger';
+
+const SNAPSHOT_KEY = 'workbuddyUsage.lastSnapshot.v1';
+const WATERMARK_KEY = 'workbuddyUsage.watermarks.v1';
+
+export class UsageService implements vscode.Disposable {
+  private snapshot: UsageSnapshot | undefined;
+  private timer: NodeJS.Timeout | undefined;
+  private running: Promise<UsageSnapshot> | undefined;
+  private failures = 0;
+  private readonly emitter = new vscode.EventEmitter<UsageSnapshot>();
+
+  readonly onDidUpdate = this.emitter.event;
+
+  constructor(
+    private readonly local: LocalTraceProvider,
+    private readonly api: WorkbuddyApiProvider,
+    private readonly state: vscode.Memento,
+    private readonly logger: SafeLogger
+  ) {}
+
+  start(): void {
+    const cached = this.state.get<UsageSnapshot>(SNAPSHOT_KEY);
+    if (cached) {
+      this.snapshot = cached;
+      this.emitter.fire(cached);
+    }
+    this.schedule();
+  }
+
+  getSnapshot(): UsageSnapshot | undefined {
+    return this.snapshot;
+  }
+
+  refresh(reason: 'auto' | 'manual'): Promise<UsageSnapshot> {
+    if (this.running) {
+      return this.running;
+    }
+    this.running = this.doRefresh(reason).finally(() => {
+      this.running = undefined;
+    });
+    return this.running;
+  }
+
+  async clearCache(): Promise<void> {
+    await Promise.all([
+      this.state.update(SNAPSHOT_KEY, undefined),
+      this.state.update(WATERMARK_KEY, {})
+    ]);
+    this.snapshot = undefined;
+    await this.refresh('manual');
+  }
+
+  private async doRefresh(reason: 'auto' | 'manual'): Promise<UsageSnapshot> {
+    const settings = getSettings();
+    const stamp = Date.now();
+    const records: UsageRecord[] = [];
+    const billing: BillingRow[] = [];
+    const health: SourceHealth[] = [];
+    let credits: CreditSummary | undefined;
+
+    if (settings.mode === 'local' || settings.mode === 'hybrid') {
+      const local = await this.local.collect(settings);
+      records.push(...local.records);
+      health.push(local.health);
+    }
+    if (settings.mode === 'api' || settings.mode === 'hybrid') {
+      const api = await this.api.collect(settings);
+      billing.push(...api.billing);
+      credits = api.credits;
+      health.push(api.health);
+    }
+
+    const snapshot = this.aggregate(records, billing, credits, health, settings.mode, settings.scanDays, settings.maxRecentRows, stamp);
+    this.snapshot = snapshot;
+    await this.state.update(SNAPSHOT_KEY, snapshot);
+
+    if (health.every((h) => h.ok)) {
+      this.failures = 0;
+    } else if (reason === 'auto') {
+      this.failures++;
+    }
+    this.logger.info(
+      `刷新完成（${reason}）：token=${snapshot.totals.totalTokens}，积分剩余=${credits?.remaining ?? 'N/A'}，数据源异常=${health.filter((h) => !h.ok).length}`
+    );
+    this.emitter.fire(snapshot);
+    return snapshot;
+  }
+
+  private aggregate(
+    records: UsageRecord[],
+    billing: BillingRow[],
+    creditsInput: CreditSummary | undefined,
+    health: SourceHealth[],
+    mode: UsageSnapshot['mode'],
+    scanDays: number,
+    maxRecentRows: number,
+    stamp: number
+  ): UsageSnapshot {
+    const cutoff = scanDays > 0 ? stamp - scanDays * 24 * 60 * 60 * 1000 : 0;
+    const inRange = records.filter((r) => !cutoff || r.ts >= cutoff);
+
+    const totals: UsageTotals = inRange.reduce(
+      (acc, r) => {
+        acc.inputTokens += r.inputTokens;
+        acc.outputTokens += r.outputTokens;
+        acc.cachedTokens += r.cachedTokens;
+        acc.totalTokens += r.totalTokens;
+        acc.calls += 1;
+        return acc;
+      },
+      { inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalTokens: 0, calls: 0 }
+    );
+
+    const dayMap = new Map<string, DayBucket>();
+    const ensureDay = (date: string): DayBucket => {
+      let bucket = dayMap.get(date);
+      if (!bucket) {
+        bucket = { date, tokens: 0, input: 0, output: 0, cached: 0, calls: 0, credit: 0 };
+        dayMap.set(date, bucket);
+      }
+      return bucket;
+    };
+    const dateKey = (ts: number): string => {
+      const d = new Date(ts);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    for (const r of inRange) {
+      const bucket = ensureDay(dateKey(r.ts));
+      bucket.tokens += r.totalTokens;
+      bucket.input += r.inputTokens;
+      bucket.output += r.outputTokens;
+      bucket.cached += r.cachedTokens;
+      bucket.calls += 1;
+    }
+    const billingInRange = billing.filter((r) => !cutoff || r.requestTime >= cutoff);
+    const billingTotal = billingInRange.reduce((sum, r) => sum + r.credit, 0);
+    for (const r of billingInRange) {
+      ensureDay(dateKey(r.requestTime)).credit += r.credit;
+    }
+
+    // 今日（本机时区）维度：按日桶取今天，积分来自账单、Token 来自本地记录。
+    const todayKey = dateKey(stamp);
+    const todayBucket = dayMap.get(todayKey);
+
+    // 今日按模型聚合：积分来自今日账单行，Token/请求数来自今日本地记录，按模型名合并。
+    const todayByModel = new Map<string, TodayModelBucket>();
+    const ensureTodayModel = (model: string) => {
+      const key = model || 'unknown';
+      let item = todayByModel.get(key);
+      if (!item) {
+        item = { model: key, credit: 0, tokens: 0, calls: 0 };
+        todayByModel.set(key, item);
+      }
+      return item;
+    };
+    for (const r of inRange) {
+      if (dateKey(r.ts) !== todayKey) continue;
+      const item = ensureTodayModel(r.model || 'unknown');
+      item.tokens += r.totalTokens;
+      item.calls += 1;
+    }
+    for (const r of billingInRange) {
+      if (dateKey(r.requestTime) !== todayKey) continue;
+      ensureTodayModel(r.model || 'unknown').credit += r.credit;
+    }
+
+    const today: TodayUsage = {
+      credit: todayBucket?.credit ?? 0,
+      tokens: todayBucket?.tokens ?? 0,
+      input: todayBucket?.input ?? 0,
+      output: todayBucket?.output ?? 0,
+      calls: todayBucket?.calls ?? 0,
+      byModel: [...todayByModel.values()].sort((a, b) => (b.credit - a.credit) || (b.tokens - a.tokens))
+    };
+
+    const modelMap = new Map<string, { tokens: number; calls: number }>();
+    for (const r of inRange) {
+      const key = r.model || 'unknown';
+      const item = modelMap.get(key) ?? { tokens: 0, calls: 0 };
+      item.tokens += r.totalTokens;
+      item.calls += 1;
+      modelMap.set(key, item);
+    }
+    const byModel = [...modelMap.entries()]
+      .map(([model, value]) => ({ model, ...value }))
+      .sort((a, b) => b.tokens - a.tokens);
+
+    const recentMap = new Map<string, RecentRow>();
+    for (const r of inRange) {
+      const key = r.requestId || `${r.ts}-${r.model}-${r.totalTokens}`;
+      recentMap.set(key, {
+        time: r.ts,
+        requestId: r.requestId ?? '',
+        model: r.model ?? 'unknown',
+        tokens: r.totalTokens,
+        source: r.source
+      });
+    }
+    for (const r of billingInRange) {
+      const key = r.requestId || `${r.requestTime}-${r.model}-${r.credit}`;
+      const existing = recentMap.get(key);
+      if (existing) {
+        existing.credit = r.credit;
+        existing.source = 'billing';
+      } else {
+        recentMap.set(key, {
+          time: r.requestTime,
+          requestId: r.requestId,
+          model: r.model,
+          tokens: 0,
+          credit: r.credit,
+          source: 'billing'
+        });
+      }
+    }
+    const recent = [...recentMap.values()].sort((a, b) => b.time - a.time).slice(0, maxRecentRows);
+
+    let credits = creditsInput;
+    if (credits && !credits.used && billingTotal > 0) {
+      credits = {
+        ...credits,
+        used: billingTotal,
+        percent: credits.total > 0 ? Math.min(100, (billingTotal / credits.total) * 100) : credits.percent
+      };
+    }
+
+    return {
+      generatedAt: stamp,
+      mode,
+      credits,
+      today,
+      totals,
+      byDay: [...dayMap.values()].sort((a, b) => a.date.localeCompare(b.date)),
+      byModel,
+      recent,
+      health,
+      degraded: health.some((h) => !h.ok)
+    };
+  }
+
+  private schedule(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    const settings = getSettings();
+    if (!settings.autoRefresh) {
+      return;
+    }
+    const base = settings.refreshIntervalSeconds * 1000;
+    const backoff = this.failures > 0 ? Math.min(64, 2 ** this.failures) : 1;
+    const interval = Math.min(30 * 60 * 1000, base * backoff);
+    this.timer = setTimeout(async () => {
+      const current = getSettings();
+      if (current.pauseWhenWindowUnfocused && !vscode.window.state.focused) {
+        this.schedule();
+        return;
+      }
+      try {
+        await this.refresh('auto');
+      } catch (err) {
+        this.logger.error('自动刷新异常', err);
+      }
+      this.schedule();
+    }, interval);
+  }
+
+  dispose(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+    }
+    this.emitter.dispose();
+  }
+}
