@@ -22,13 +22,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   service = new UsageService(local, api, context.globalState, logger);
   const view = new UsageViewProvider(context.extensionUri, service, logger);
 
-  // 先注册视图 provider：即使后续初始化出错，面板也不会出现“无数据提供程序”。
+  // 在 activate 早期同步注册视图 provider，确保 VS Code 恢复布局时 provider 已就绪。
+  // viewId 使用全新 id，避免与 state.vscdb 中残留的旧 pane（dashboard/panel）冲突。
   context.subscriptions.push(view);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(UsageViewProvider.viewId, view, {
       webviewOptions: { retainContextWhenHidden: true }
     })
   );
+  logger.info(`视图 provider 已注册：${UsageViewProvider.viewId}`);
 
   const statusBar = new StatusBarController(service);
   context.subscriptions.push(service, statusBar, logger);
@@ -56,7 +58,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   register('workbuddyUsage.openDashboard', async () => {
-    await vscode.commands.executeCommand('workbuddyUsage.panel.focus');
+    await vscode.commands.executeCommand(`${UsageViewProvider.viewId}.focus`);
     view.focus();
   });
 

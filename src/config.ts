@@ -29,8 +29,8 @@ export function getSettings(): ExtensionSettings {
   return {
     mode: c.get('mode', 'hybrid'),
     autoRefresh: c.get<boolean>('autoRefresh', true),
-    refreshIntervalSeconds: Math.max(10, c.get<number>('refreshIntervalSeconds', 60)),
-    refreshCooldownSeconds: Math.max(5, c.get<number>('refreshCooldownSeconds', 15)),
+    refreshIntervalSeconds: Math.max(10, c.get<number>('refreshIntervalSeconds', 120)),
+    refreshCooldownSeconds: Math.max(5, c.get<number>('refreshCooldownSeconds', 60)),
     pauseWhenWindowUnfocused: c.get<boolean>('pauseWhenWindowUnfocused', true),
     credentialSource: c.get('credentialSource', 'secret'),
     homeDir: home,

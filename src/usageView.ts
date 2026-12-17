@@ -6,7 +6,7 @@ import type { SafeLogger } from './logger';
 import type { UsageSnapshot } from './types';
 
 export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
-  public static readonly viewId = 'workbuddyUsage.panel';
+  public static readonly viewId = 'workbuddyUsage.overviewV2';
   private view?: vscode.WebviewView;
   private readonly disposables: vscode.Disposable[] = [];
 
@@ -200,7 +200,7 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 <script nonce="${nonce}">
 (function () {
   var vscodeApi = acquireVsCodeApi();
-  var cooldownMs = 15000;
+  var cooldownMs = 60000;
   var cooldownUntil = 0;
   var ticker = null;
 
@@ -407,7 +407,7 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     var msg = event.data;
     if (!msg) { return; }
     if (msg.type === 'config') {
-      cooldownMs = Number(msg.cooldownMs) || 15000;
+      cooldownMs = Number(msg.cooldownMs) || 60000;
     } else if (msg.type === 'update') {
       render(msg.snapshot);
     }

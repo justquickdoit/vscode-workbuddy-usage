@@ -21,7 +21,7 @@
   ],
   "activationEvents": [
     "onStartupFinished",
-    "onView:workbuddyUsage.panel"
+    "onView:workbuddyUsage.overviewV2"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -71,14 +71,14 @@
         },
         "workbuddyUsage.refreshIntervalSeconds": {
           "type": "number",
-          "default": 60,
+          "default": 120,
           "minimum": 10,
           "maximum": 86400,
           "description": "自动刷新间隔（秒）。连续失败时按指数退避，最长 30 分钟。"
         },
         "workbuddyUsage.refreshCooldownSeconds": {
           "type": "number",
-          "default": 15,
+          "default": 60,
           "minimum": 5,
           "maximum": 120,
           "description": "状态栏悬浮窗刷新按钮的点击冷却时间（秒），防止频繁点击。"
@@ -186,7 +186,8 @@
     "views": {
       "explorer": [
         {
-          "id": "workbuddyUsage.panel",
+          "type": "webview",
+          "id": "workbuddyUsage.overviewV2",
           "name": "WorkBuddy 用量概览",
           "contextualTitle": "WorkBuddy Usage"
         }
@@ -196,12 +197,12 @@
       "view/title": [
         {
           "command": "workbuddyUsage.refresh",
-          "when": "view == workbuddyUsage.panel",
+          "when": "view == workbuddyUsage.overviewV2",
           "group": "navigation@1"
         },
         {
           "command": "workbuddyUsage.openUsagePage",
-          "when": "view == workbuddyUsage.panel",
+          "when": "view == workbuddyUsage.overviewV2",
           "group": "navigation@2"
         }
       ],
