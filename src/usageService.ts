@@ -22,9 +22,11 @@ const WATERMARK_KEY = 'workbuddyUsage.watermarks.v1';
 export class UsageService implements vscode.Disposable {
   private snapshot: UsageSnapshot | undefined;
   private timer: NodeJS.Timeout | undefined;
+  private lastRefreshAt: number | undefined;
   private running: Promise<UsageSnapshot> | undefined;
   private failures = 0;
   private readonly emitter = new vscode.EventEmitter<UsageSnapshot>();
+  private readonly focusSubscription: vscode.Disposable;
 
   readonly onDidUpdate = this.emitter.event;
 
@@ -33,12 +35,20 @@ export class UsageService implements vscode.Disposable {
     private readonly api: WorkbuddyApiProvider,
     private readonly state: vscode.Memento,
     private readonly logger: SafeLogger
-  ) {}
+  ) {
+    // 窗口重新获得焦点时按“到期即刷”补刷，而不是重新等待一个完整周期。
+    this.focusSubscription = vscode.window.onDidChangeWindowState((state) => {
+      if (state.focused) {
+        this.onWindowFocused();
+      }
+    });
+  }
 
   start(): void {
     const cached = this.state.get<UsageSnapshot>(SNAPSHOT_KEY);
     if (cached) {
       this.snapshot = cached;
+      this.lastRefreshAt = cached.generatedAt;
       this.emitter.fire(cached);
     }
     this.schedule();
@@ -100,6 +110,8 @@ export class UsageService implements vscode.Disposable {
       `刷新完成（${reason}）：token=${snapshot.totals.totalTokens}，积分剩余=${credits?.remaining ?? 'N/A'}，数据源异常=${health.filter((h) => !h.ok).length}`
     );
     this.emitter.fire(snapshot);
+    this.lastRefreshAt = Date.now();
+    this.schedule();
     return snapshot;
   }
 
@@ -255,6 +267,21 @@ export class UsageService implements vscode.Disposable {
     };
   }
 
+  private intervalMs(): number {
+    const settings = getSettings();
+    const base = settings.refreshIntervalSeconds * 1000;
+    const backoff = this.failures > 0 ? Math.min(64, 2 ** this.failures) : 1;
+    return Math.min(30 * 60 * 1000, base * backoff);
+  }
+
+  /** 距下一次自动刷新到期的剩余毫秒数；无历史记录时按完整间隔计。 */
+  private remainingMs(): number {
+    if (!this.lastRefreshAt) {
+      return this.intervalMs();
+    }
+    return Math.max(0, this.lastRefreshAt + this.intervalMs() - Date.now());
+  }
+
   private schedule(): void {
     if (this.timer) {
       clearTimeout(this.timer);
@@ -264,28 +291,53 @@ export class UsageService implements vscode.Disposable {
     if (!settings.autoRefresh) {
       return;
     }
-    const base = settings.refreshIntervalSeconds * 1000;
-    const backoff = this.failures > 0 ? Math.min(64, 2 ** this.failures) : 1;
-    const interval = Math.min(30 * 60 * 1000, base * backoff);
-    this.timer = setTimeout(async () => {
-      const current = getSettings();
-      if (current.pauseWhenWindowUnfocused && !vscode.window.state.focused) {
-        this.schedule();
-        return;
-      }
-      try {
-        await this.refresh('auto');
-      } catch (err) {
-        this.logger.error('自动刷新异常', err);
-      }
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.onTimer();
+    }, this.remainingMs());
+  }
+
+  private async onTimer(): Promise<void> {
+    const current = getSettings();
+    if (!current.autoRefresh) {
+      return;
+    }
+    if (current.pauseWhenWindowUnfocused && !vscode.window.state.focused) {
+      // 窗口不在前台：本次不刷新，也不重排定时器；待重新获得焦点时立即补刷。
+      return;
+    }
+    await this.runAutoRefresh();
+  }
+
+  private onWindowFocused(): void {
+    const settings = getSettings();
+    if (!settings.autoRefresh || !settings.pauseWhenWindowUnfocused) {
+      return;
+    }
+    if (this.remainingMs() <= 0) {
+      void this.runAutoRefresh();
+    } else {
       this.schedule();
-    }, interval);
+    }
+  }
+
+  private async runAutoRefresh(): Promise<void> {
+    try {
+      await this.refresh('auto');
+    } catch (err) {
+      this.logger.error('自动刷新异常', err);
+    }
+    // 成功路径在 doRefresh 内已重排；这里兜底，避免去重或异常导致定时链中断。
+    if (!this.timer) {
+      this.schedule();
+    }
   }
 
   dispose(): void {
     if (this.timer) {
       clearTimeout(this.timer);
     }
+    this.focusSubscription.dispose();
     this.emitter.dispose();
   }
 }

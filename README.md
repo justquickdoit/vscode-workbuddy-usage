@@ -1,179 +1,140 @@
-# WorkBuddy Usage · VS Code 插件
+# WorkBuddy Usage · VS Code 用量小助手
 
-在 VS Code 中展示 WorkBuddy 的**积分余额 / 额度构成 / 已消耗 Token / 请求级统计**。默认本地优先：Token 数据全部来自本机文件，不出网；只有在需要积分余额与官方账单时才访问官方接口，且凭据只存于 VS Code SecretStorage。
+在 VS Code 里随时看到 WorkBuddy 的**积分余额、今日消耗、Token 用量和近期趋势**。不用离开编辑器，也不用反复打开网页查用量。
 
-> 状态：可直接编译落地的完整工程（TypeScript + VS Code Extension API）。
-
----
-
-## 1. GitHub 调研结论与可复用点
-
-调研时间：2026-12-17。结论：**GitHub 上已有多款 WorkBuddy 积分/Token 看板，但未发现现成的 VS Code 插件形态实现**（最接近的 `wb-credits` 是 WorkBuddy Skill，非 VS Code 扩展）。因此本插件的实现策略是“复用数据层与指标口径，新建 VS Code 表现层”。
-
-| 项目 | 形态 | 可复用部分 | 本插件的处理 |
-| --- | --- | --- | --- |
-| [CaoDonald/buddyToken](https://github.com/CaoDonald/buddyToken)（及 fork `akexin/buddyToken`） | Node 零依赖看板 | 官方接口路径与请求头；`requestId ↔ conversationRequestId` 回合级对齐；账单字段白名单（丢弃 `input` 正文）；本地 `auth/*.info` 账号发现；token 刷新去重 | 直接复用接口路径、字段白名单、刷新头 `X-Auth-Refresh-Source: plugin`；**不复用**账号切换与 token 备份功能 |
-| [dellzou/workbuddy-usage-dashboard](https://github.com/dellzou/workbuddy-usage-dashboard) | Python + 单 exe 看板 | Adapter 层隔离上游格式；增量水位 + 幂等；字段漂移时“不入库 + 降级 + 保留旧值”；守恒校验 `total ≈ input + output`；SSE/轮询双通道；127.0.0.1 + Host 校验 | 复用 Adapter 思想与“漂移不写 0”的降级原则；插件侧改为 VS Code 事件推送，不启 HTTP 服务 |
-| [cfrs2005/workbuddy-usage-stats](https://github.com/cfrs2005/workbuddy-usage-stats) | WorkBuddy Skill | `~/.workbuddy/traces` 新旧格式说明；`totalInputTokens / totalOutputTokens / totalCachedTokens` 口径；“token 量 / API 等价成本 / 积分”三种口径必须分开；倍率只信本机 `models[].credits`，官方未公开绝对基准 | 复用 token 口径与“不猜绝对积分”的约束；插件只展示官方余额与账单积分，不给出伪造的积分换算 |
-| [j4rviscmd/vscode-zai-usage](https://github.com/j4rviscmd/vscode-zai-usage)、[takyoto/vscode-claude-usage-status](https://github.com/takyoto/vscode-claude-usage-status) | VS Code 插件 | 状态栏Item、SecretStorage 存 API Key、可配置刷新间隔、`displayMode`、内部 API 风险声明的写法 | 复用状态栏/SecretStorage/配置模式与“内部接口可能变更”的提示规范 |
-| [Snow7-G/wb-credits](https://github.com/Snow7-G/wb-credits)、[clancy-feng/workbuddy-usage-status](https://github.com/clancy-feng/workbuddy-usage-status) | WorkBuddy Skill / 离线看板 | 按会话查看积分、缓存命中率、token 拆分的指标定义 | 复用指标定义，作为面板字段设计参考 |
-
-官方文档只定义了积分的**计费规则**（模型 Token 定价 × 任务复杂度、按最先到期优先扣减、月度不结转），没有公开可查询的积分 API 或“1 积分 = N token”的固定换算。因此插件采用双数据源：官方接口给“余额事实”，本地 trace 给“token 事实”，二者不强行线性互换。
+> 适合每一位日常使用 WorkBuddy 的同事。装上即用，数据以本机为主，界面常驻状态栏与侧边栏。
 
 ---
 
-## 2. 整体结构
+## 它能帮你做什么
 
-```
-vscode-workbuddy-usage/
-├── package.json               # 插件清单：命令、配置项、侧边栏视图
-├── tsconfig.json
-└── src/
-    ├── extension.ts           # 激活入口，命令注册，错误通知
-    ├── config.ts              # 配置读取与路径展开
-    ├── types.ts               # 数据契约
-    ├── logger.ts              # 输出通道 + secret 脱敏
-    ├── credentials.ts         # SecretStorage / 本地登录快照（只读）
-    ├── localTraceProvider.ts  # trace + projects jsonl 增量扫描、字段漂移降级
-    ├── apiProvider.ts         # 官方余额/账单接口、token 刷新、错误分类
-    ├── usageService.ts        # 聚合、缓存、刷新调度与指数退避
-    ├── statusBar.ts           # 状态栏展示
-    └── usageView.ts           # WebviewView 侧边栏面板（纯本地渲染，无 CDN）
-```
-
-数据流：
-
-```
-本地 ~/.workbuddy/traces/*.jsonl ─┐
-本地 ~/.workbuddy/projects/**/*.jsonl ─┼─> LocalTraceProvider ─> UsageRecord[]
-                                      │
-官方 /billing/meter/* 接口 ────────────┴─> ApiProvider ─> CreditSummary + BillingRow[]
-                                                        │
-                                                  UsageService.aggregate()
-                                                        │
-                                     ┌──────────────────┼──────────────────┐
-                                 StatusBar          WebviewView       globalState 缓存
-```
+- **一眼看到今日消耗**：状态栏常驻显示「剩余积分 + 今日消耗积分 + 今日 Token」，工作时余光就能看到，不用主动去查。
+- **积分余额和额度构成**：总积分、已用、剩余百分比、各额度包及到期时间，一处看清。
+- **今日按模型统计**：今天各模型分别消耗了多少积分、多少 Token，一眼找出「用量大户」。
+- **近 14 天趋势**：Token 与积分的双趋势图，快速判断最近是否用超。
+- **侧边栏总览面板**：把上述信息集中在一个面板里，还有请求明细与数据状态，点开即看。
+- **安静不打扰**：窗口不在前台时自动暂停刷新，不占用资源；切回来时如果已经到点，会立刻补刷一次，不用再等一个周期。
+- **数据留在本机**：Token 用量从本机数据读取，不上传；只有获取积分余额时才访问官方接口，登录凭据只保存在 VS Code 的本地安全存储中。
+- **异常不误报**：官方数据读取失败时会保留上一次有效数据并给出提示，不会把用量错误显示为 0。
 
 ---
 
-## 3. 数据来源与配置方式
+## 在哪里看到它
 
-### 3.1 数据源
-
-| 数据 | 来源 | 默认路径 / 接口 | 是否联网 |
-| --- | --- | --- | --- |
-| Token 用量、模型、请求数、缓存命中 | 本地 trace | `~/.workbuddy/traces/**/trace_*.json(.jsonl)` | 否 |
-| 请求级 `conversationRequestId`、模型 | 本地会话 | `~/.workbuddy/projects/**/*.jsonl` | 否 |
-| 积分余额与额度包 | 官方接口 | `POST https://www.workbuddy.cn/billing/meter/get-user-resource-summary` | 是（可选） |
-| 套餐到期 / 下次刷新时间 | 官方接口 | `POST https://www.workbuddy.cn/v2/billing/meter/get-user-resource` | 是（可选） |
-| 积分消耗明细 | 官方接口 | `POST https://www.workbuddy.cn/billing/meter/get-user-request-usage` | 是（可选） |
-| 令牌刷新 | 官方接口 | `POST https://www.workbuddy.cn/v2/plugin/auth/token/refresh` | 是（可选） |
-| 官方用量页 | 浏览器 | `https://www.codebuddy.cn/profile/usage` | 是（用户主动打开） |
-
-统计口径：
-- `totalTokens = inputTokens + outputTokens`；缓存命中 token 是输入的子集，**不与输入相加**。
-- 缓存命中率 = `cachedTokens / inputTokens`。
-- 积分余额以官方接口为准；账单积分按 `requestId` 与本地请求合并展示；插件**不推算绝对积分**。
-- 日期按本机时区归日，可在 `scanDays` 中控制窗口。
-
-### 3.2 凭据
-
-三种模式（`workbuddyUsage.credentialSource`）：
-
-1. `secret`（默认）：通过命令 **WorkBuddy Usage: 设置 API 凭据** 录入 uid / accessToken / refreshToken，写入 `context.secrets`（VS Code SecretStorage）。不写入 `settings.json`，不写入任何项目文件。
-2. `localSnapshot`：只读扫描 `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\*.info`，按 uid 取 mtime 最新的明文 token。不写回、不切换账号。WorkBuddy 5.6.2+ 的加密信封字段会被跳过，插件不尝试解密。
-3. `none`：完全不访问凭据，仅使用本地数据源。
-
-请求头复用了社区验证过的格式：`Authorization: Bearer <accessToken>`、`X-User-Id`、`X-Client-Platform: web`、`Origin/Referer` 指向 `www.workbuddy.cn`；刷新时附加 `X-Refresh-Token` 与 `X-Auth-Refresh-Source: plugin`。
-
-### 3.3 主要配置项
-
-| 配置键 | 默认值 | 说明 |
-| --- | --- | --- |
-| `workbuddyUsage.mode` | `hybrid` | `local` / `api` / `hybrid` |
-| `workbuddyUsage.autoRefresh` | `true` | 自动刷新开关，手动刷新始终可用 |
-| `workbuddyUsage.refreshIntervalSeconds` | `60` | 自动刷新间隔；连续失败按 2^n 退避，上限 30 分钟 |
-| `workbuddyUsage.refreshCooldownSeconds` | `15` | 状态栏悬浮窗刷新按钮的点击冷却时间（5–120 秒） |
-| `workbuddyUsage.pauseWhenWindowUnfocused` | `true` | 窗口未聚焦时跳过自动刷新 |
-| `workbuddyUsage.credentialSource` | `secret` | 凭据来源 |
-| `workbuddyUsage.homeDir` | 空 | WorkBuddy 数据根目录，留空为 `~/.workbuddy` |
-| `workbuddyUsage.traceDir` / `projectsDir` / `authDir` | 空 | 分别覆盖默认子目录 |
-| `workbuddyUsage.scanProjects` | `true` | 是否扫描会话 jsonl |
-| `workbuddyUsage.scanDays` | `30` | 统计窗口天数，0 为全部 |
-| `workbuddyUsage.statusBarFormat` | `creditsAndTokens` | `creditsAndTokens` / `credits` / `tokens` / `percent` |
-| `workbuddyUsage.warnCreditsBelow` / `warnUsagePercent` | `200` / `80` | 警告阈值 |
-| `workbuddyUsage.apiRemainingPath` / `apiTotalPath` / `apiUsedPath` | 空 | 官方接口字段改名时的点路径覆盖（如 `data.remainingCredits`） |
-| `workbuddyUsage.requestTimeoutMs` | `10000` | 请求超时 |
-| `workbuddyUsage.officialUsageUrl` | `https://www.codebuddy.cn/profile/usage` | 官方用量页 |
-
-完整配置说明见 `package.json` 的 `contributes.configuration`。
+| 位置 | 你能看到什么 |
+| --- | --- |
+| **状态栏（右下角）** | 剩余积分与百分比、今日消耗积分、今日 Token；鼠标悬停展开完整悬浮窗 |
+| **状态栏悬浮窗** | 积分余额、进度条、额度构成、今日消耗、Token 统计、更新时间与快捷操作 |
+| **资源管理器侧边栏「WorkBuddy 用量概览」** | KPI 总览、积分进度、今日各模型消耗、近 14 天趋势、额度构成、Token 明细、最近请求与数据状态 |
 
 ---
 
-## 4. 核心功能实现
+## 安装（分享给同事）
 
-- **今日统计**：`today` 维度按本机时区取当天日桶——积分来自官方账单当日求和，Token 来自本地 trace 当日记录。悬浮窗、侧边栏面板、状态栏文字均展示“今日消耗积分 / 今日使用 Token（K/M 缩写）/ 今日请求数”。“今日按模型”把当日账单积分与当日本地 Token 按模型名合并（`today.byModel`），面板以双进度条 + 数值表格展示。
-- **套餐到期时间**：新增调用 `POST /v2/billing/meter/get-user-resource`，用 `PackageCode` / `PackageName` 把每条资源的 `CycleEndTime`（下次刷新）/ `ExpiredTime`（彻底到期）关联到额度分组；悬浮窗与面板显示“日期 + N 天后刷新”，该接口失败时降级为不显示到期时间，不影响其余数据。
-- **本地扫描缓存**：按文件“大小 + mtime”缓存解析结果：文件未变时复用、变化时全量重解析。每次刷新都返回全量记录，避免“增量水位只返回新增行导致第二次刷新统计归零”的问题。重复请求按 `requestId` 去重。
-- **字段漂移降级**：解析不出 usage 但发现 token/usage 字段时标记 `PARSE_DRIFT`，面板显示黄色告警并保留上次有效快照，不把用量误记为 0。
-- **余额/账单**：余额接口返回 `data.TotalCredits`（剩余总额）与 `data.CreditGroups[]`（额度分组）；账单按 30 天窗口切分，`startTime`/`endTime` 必须是 `YYYY-MM-DD HH:mm:ss` 本地时间字符串（传毫秒时间戳会返回 HTTP 400），`pageSize=3000`，以 `requestTime` 按秒推进游标；仅提取 `requestId / credit / model / client / requestTime`，**丢弃 `input` 提问正文**。
-- **刷新策略**：自动刷新 + 命令手动刷新 + 状态栏点击 + 面板按钮；配置变化 800ms 防抖后刷新；并发刷新合并为同一 Promise。状态栏悬浮窗的刷新按钮带 15 秒冷却（可配置），冷却中显示剩余秒数并拒绝触发；命令面板的刷新不受冷却限制，便于排查问题。
-- **状态栏悬浮窗**：重新排版为“积分余额 → 剩余可用百分比 + 进度条 → 额度构成 → 今日消耗 → Token 统计 → 更新时间 → 操作链接”；状态栏文本同时显示“当前积分/总积分（剩余百分比）”。
-- **防闪烁**：冷却倒计时只更新状态栏文字里的数字（`⟳ Ns`），不重建 tooltip 的 MarkdownString 对象；tooltip 在冷却期间显示静态“刷新冷却中”，避免悬浮窗每秒重绘闪烁。
-- **侧边栏面板（重做）**：WebviewView 单页展示浮窗全部内容（积分余额/剩余进度条/今日消耗/额度构成与到期/统计 Token 明细/数据源状态），新增“今日各模型消耗”双进度条图表、近 14 天 Token 与积分趋势图、按模型账单与本地记录合并表格。面板刷新按钮同样带可配置冷却；提供复制诊断、清缓存重扫入口。视图注册提前并增加 `onView` 激活事件，避免“无数据提供程序”错误。
-- **错误提示**：按 `AUTH_REQUIRED / AUTH_EXPIRED / RATE_LIMITED / API_ERROR / NETWORK_ERROR / PARSE_DRIFT / NO_DATA_SOURCE` 分类，通知中提供“设置凭据 / 查看输出 / 重试”操作，并说明本地数据是否仍可用。
-- **隐私**：所有 OutputChannel 文本与剪贴板诊断经过 `SafeLogger.sanitize`：替换已注册 secret、`Bearer xxx`、`accessToken=...` 等形态；Webview 使用 nonce CSP，不加载外部脚本或 CDN。
+拿到 `workbuddy-usage-0.1.1.vsix` 后，任选一种方式安装：
 
----
+**方式一：在 VS Code 里安装**
 
-## 5. 落地步骤
+1. 打开 VS Code，点击左侧「扩展」图标。
+2. 点击扩展面板右上角的 `···`，选择「从 VSIX 安装…」。
+3. 选中 `workbuddy-usage-0.1.1.vsix`，安装完成后按提示 **重新加载窗口**。
+
+**方式二：命令行安装**
 
 ```bash
-cd vscode-workbuddy-usage
-npm install
-npm run compile          # tsc 校验，当前工程已通过
-
-# 方式 A：调试运行
-# VS Code 打开本目录 → F5 → 资源管理器侧边栏底部查看 “WorkBuddy 用量概览”
-
-# 方式 B：打 vsix 安装
-npm run package
-code --install-extension workbuddy-usage-0.1.0.vsix
+code --install-extension workbuddy-usage-0.1.1.vsix
 ```
 
-首次使用建议：
-
-1. 将 `workbuddyUsage.mode` 设为 `local`，确认能读到 trace（侧边栏显示 Token 卡片）。
-2. 需要积分余额时，运行 **WorkBuddy Usage: 设置 API 凭据**，或把 `credentialSource` 改为 `localSnapshot`。
-3. 若余额面板为空且输出面板提示“未识别到积分字段”，用官方用量页核对字段名后设置 `apiRemainingPath` / `apiTotalPath`。
-4. 运行 **WorkBuddy Usage: 复制诊断信息（已脱敏）** 反馈问题。
-
-### 命令清单
-
-| 命令 | 作用 |
-| --- | --- |
-| `WorkBuddy Usage: 立即刷新` | 立即重新采集，忽略退避 |
-| `WorkBuddy Usage: 打开用量面板` | 聚焦侧边栏 |
-| `WorkBuddy Usage: 设置 API 凭据` | 通过输入框录入并存入 SecretStorage |
-| `WorkBuddy Usage: 清除 API 凭据` | 删除 SecretStorage 中的凭据 |
-| `WorkBuddy Usage: 清除本地缓存并全量重扫` | 清空快照与水位（不修改 WorkBuddy 文件） |
-| `WorkBuddy Usage: 打开官方用量页` | 在浏览器打开官方页面 |
-| `WorkBuddy Usage: 复制诊断信息（已脱敏）` | 复制健康状态与统计摘要 |
+安装后执行一次 **Reload Window**（或重启 VS Code），资源管理器侧边栏就会出现「WorkBuddy 用量概览」。
 
 ---
 
-## 6. 已知限制
+## 首次使用三步
 
-1. 官方 `/billing/meter/*` 接口并非公开文档接口，字段或域名可能变更。插件通过 `api*Path` 配置和降级提示降低影响，但不保证长期稳定。
-2. WorkBuddy 5.6.2+ 的加密登录字段不会被解密；此时请使用 `secret` 模式手动录入凭据。
-3. 本地 trace 的实时性取决于 WorkBuddy 何时把数据刷盘；面板刷新快不等于上游已写入。
-4. 积分不能按天精确拆分：面板中的每日积分来自官方账单，若账单接口不可用则不展示，不做估算。
-5. 暂未实现“按工作区过滤用量”；当前 `scanDays` 是全局窗口。可在 `LocalTraceProvider.toRecord()` 中按 `sessionId` 增加过滤。
-6. 仅解析 token 计数，不读取思考文本；这与上游只回传 `reasoning_tokens` 一致。
+1. **打开面板**：在资源管理器侧边栏展开「WorkBuddy 用量概览」，或按 `Ctrl+Shift+P` 运行命令 **WorkBuddy Usage: 打开用量面板**。
+2. **确认数据**：默认会自动读取本机用量并请求官方积分余额。若本机已登录 WorkBuddy，通常无需额外配置。
+3. **如果积分区域为空**：说明还没有可用的登录凭据，任选其一：
+   - 在设置中将 `workbuddyUsage.credentialSource` 改为 `localSnapshot`（读取本机已有的 WorkBuddy 登录状态，推荐）；
+   - 或运行命令 **WorkBuddy Usage: 设置 API 凭据**，按提示录入 uid 与令牌。
+
+完成后点击刷新即可看到余额与今日消耗。
 
 ---
 
-## 7. License
+## 常用设置
 
-MIT。
+在 VS Code 设置中搜索 `workbuddyUsage` 即可调整：
+
+| 设置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| 自动刷新 | 开启 | 关闭后仍可随时手动刷新 |
+| 自动刷新间隔 | 120 秒 | 支持自定义；连续失败时自动放慢，最长 30 分钟 |
+| 刷新按钮冷却 | 60 秒 | 防止连点误触，冷却期间按钮会显示倒计时 |
+| 窗口失焦时暂停刷新 | 开启 | 切回窗口时如已到刷新时间会立即补刷 |
+| 状态栏显示内容 | 积分 + Token | 可改为只看积分、只看 Token 或只看剩余百分比 |
+| 统计范围 | 近 30 天 | 可改为其他天数或全部 |
+| 凭据来源 | 手动录入 | 可切换为读取本机登录状态或不使用凭据 |
+| 余额预警 | 200 积分 / 80% | 达到阈值时提醒 |
+
+完整设置项可在 VS Code 设置页中查看说明。
+
+---
+
+## 常用命令
+
+按 `Ctrl+Shift+P` 打开命令面板，输入 `WorkBuddy Usage` 即可看到：
+
+- **立即刷新**：马上重新统计一次
+- **打开用量面板**：定位到侧边栏用量概览
+- **设置 / 清除 API 凭据**：管理用于查询官方积分的登录信息
+- **清除本地缓存并全量重扫**：数据看起来不对时使用，不会修改 WorkBuddy 的任何文件
+- **打开官方用量页**：跳转到网页版用量中心
+- **复制诊断信息（已脱敏）**：反馈问题时使用，内容已做脱敏处理
+
+---
+
+## 隐私与数据说明
+
+- **本机优先**：Token 用量、请求数、模型分布来自本机使用记录，不上传任何地方。
+- **联网范围有限**：只有获取积分余额、额度与消耗明细时才访问 WorkBuddy 官方接口。
+- **凭据安全**：手动录入的登录信息仅保存在 VS Code 的本地安全存储（SecretStorage），不会写入设置文件、项目文件或日志。
+- **日志脱敏**：输出日志与诊断信息会自动隐藏令牌等敏感内容。
+- **面板安全**：侧边栏面板不加载任何外部网页脚本或第三方资源。
+
+---
+
+## 常见问题
+
+**Q：安装后侧边栏提示「没有可提供视图数据的已注册数据提供程序」？**
+请确认安装的是最新版本（0.1.1 及以上），安装后执行一次 **Reload Window**。若仍出现，请重启 VS Code。
+
+**Q：为什么切到别的软件后，用量不再自动更新？**
+这是有意设计：窗口不在前台时暂停自动刷新，避免无意义的后台请求。切回 VS Code 后，如果已超过刷新间隔，会立刻补刷一次；没到时间则继续按原节奏等待。
+
+**Q：积分区域是空的，但 Token 有数据？**
+说明本机没有可用的登录凭据或凭据已过期。请参考「首次使用三步」第 3 步配置凭据来源。
+
+**Q：面板数据看起来没有变化？**
+WorkBuddy 写入本机记录有一定延迟，且积分明细来自官方接口。可点击刷新，或等待下一次自动刷新；也可运行「清除本地缓存并全量重扫」。
+
+**Q：会修改或影响 WorkBuddy 本身的文件吗？**
+不会。插件只读取本机记录，不写入、不修改 WorkBuddy 的任何数据。
+
+```text
+已知限制
+- 积分与 Token 是两套独立口径，插件不做人工换算，只展示官方积分与本机 Token 的真实数值。
+- 官方积分接口并非公开承诺接口，若未来字段调整，个别积分信息可能暂时不显示，但本机 Token 统计不受影响。
+- 暂不支持按工作区或项目筛选用量，统计范围为当前账号在本机的整体用量。
+```
+
+---
+
+## 反馈与支持
+
+遇到问题或有新需求，欢迎反馈。反馈时可在命令面板运行 **WorkBuddy Usage: 复制诊断信息（已脱敏）**，将复制的内容一并发给维护者，便于快速定位。
+
+---
+
+## License
+
+MIT

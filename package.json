@@ -2,7 +2,7 @@
   "name": "workbuddy-usage",
   "displayName": "WorkBuddy Usage",
   "description": "在 VS Code 中展示 WorkBuddy 的积分余额、额度构成、Token 消耗与用量统计（本地优先、凭据安全）",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "local-dev",
   "license": "MIT",
   "engines": {
@@ -60,7 +60,11 @@
       "properties": {
         "workbuddyUsage.mode": {
           "type": "string",
-          "enum": ["local", "api", "hybrid"],
+          "enum": [
+            "local",
+            "api",
+            "hybrid"
+          ],
           "default": "hybrid",
           "markdownDescription": "数据源模式。`local` 只读本机文件；`api` 只查官方接口；`hybrid` 两者都用，Token 来自本地、余额/账单来自接口。"
         },
@@ -90,7 +94,11 @@
         },
         "workbuddyUsage.credentialSource": {
           "type": "string",
-          "enum": ["secret", "localSnapshot", "none"],
+          "enum": [
+            "secret",
+            "localSnapshot",
+            "none"
+          ],
           "default": "secret",
           "markdownDescription": "凭据来源。`secret` = 通过命令录入并存入 VS Code SecretStorage（推荐）；`localSnapshot` = 只读 WorkBuddy 本地登录快照中的明文 token；`none` = 不访问任何凭据。"
         },
@@ -132,7 +140,12 @@
         },
         "workbuddyUsage.statusBarFormat": {
           "type": "string",
-          "enum": ["creditsAndTokens", "credits", "tokens", "percent"],
+          "enum": [
+            "creditsAndTokens",
+            "credits",
+            "tokens",
+            "percent"
+          ],
           "default": "creditsAndTokens",
           "description": "状态栏显示格式。"
         },
