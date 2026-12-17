@@ -1,19 +1,10 @@
 import * as vscode from 'vscode';
 import { getSettings } from './config';
+import { compact, formatCredit, formatPercent } from './format';
 import type { UsageService } from './usageService';
 import type { UsageSnapshot, CreditSummary } from './types';
 
 const STATUS_CLICK_COMMAND = 'workbuddyUsage.statusClicked';
-
-function compact(value: number): string {
-  if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(1)}M`;
-  }
-  if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(1)}K`;
-  }
-  return String(Math.round(value));
-}
 
 /** 本地数据（模型名、套餐名）进入 Markdown 前转义，防止注入。 */
 function mdEscape(text: string): string {
@@ -115,12 +106,12 @@ export class StatusBarController implements vscode.Disposable {
 
     // 今日消耗片段：积分 + Token（通用缩写），在状态栏常驻显示。
     const today = snapshot.today;
-    const todayText = `今 ${today.credit.toFixed(1)}分·${compact(today.tokens)}tok`;
+    const todayText = `今 ${formatCredit(today.credit)}分·${compact(today.tokens)}tok`;
 
     switch (settings.statusBarFormat) {
       case 'credits':
         this.item.text = credit
-          ? `$(credits) WB ${credit.remaining.toFixed(1)}/${credit.total.toFixed(0)} (剩余${remainPct.toFixed(0)}%) · ${todayText}`
+          ? `$(credits) WB ${formatCredit(credit.remaining)}/${formatCredit(credit.total)} (剩余${formatPercent(remainPct)}) · ${todayText}`
           : `$(warning) WB 无余额数据 · ${todayText}`;
         break;
       case 'tokens':
@@ -128,14 +119,14 @@ export class StatusBarController implements vscode.Disposable {
         break;
       case 'percent':
         this.item.text = credit
-          ? `$(graph) WB 剩余 ${remainPct.toFixed(0)}% · ${todayText}`
+          ? `$(graph) WB 剩余 ${formatPercent(remainPct)} · ${todayText}`
           : `$(warning) WB 无余额数据 · ${todayText}`;
         break;
       default:
         const creditText = credit
-          ? `${credit.remaining.toFixed(1)}/${credit.total.toFixed(0)} (剩余${remainPct.toFixed(0)}%)`
+          ? `${formatCredit(credit.remaining)}/${formatCredit(credit.total)} (剩余${formatPercent(remainPct)})`
           : '余额 N/A';
-        this.item.text = `$(pulse) WB ${creditText} · 今${today.credit.toFixed(1)}分/${compact(today.tokens)}tok`;
+        this.item.text = `$(pulse) WB ${creditText} · 今${formatCredit(today.credit)}分/${compact(today.tokens)}tok`;
     }
 
     const hitRate = snapshot.totals.inputTokens > 0
@@ -185,15 +176,15 @@ export class StatusBarController implements vscode.Disposable {
       const blocks = 10;
       const filled = Math.round((remainPct / 100) * blocks);
       const bar = '█'.repeat(filled) + '░'.repeat(blocks - filled);
-      tooltip.appendMarkdown(`**积分余额**　${credit.remaining.toFixed(2)} / ${credit.total.toFixed(2)}\n\n`);
-      tooltip.appendMarkdown(`**剩余可用**　${remainPct.toFixed(1)}%　\`${bar}\`\n\n`);
-      tooltip.appendMarkdown(`已用 ${credit.used.toFixed(2)}（${credit.percent.toFixed(1)}%）\n\n`);
+      tooltip.appendMarkdown(`**积分余额**　${formatCredit(credit.remaining)} / ${formatCredit(credit.total)}\n\n`);
+      tooltip.appendMarkdown(`**剩余可用**　${formatPercent(remainPct)}　\`${bar}\`\n\n`);
+      tooltip.appendMarkdown(`已用 ${formatCredit(credit.used)}（${formatPercent(credit.percent)}）\n\n`);
 
       if (credit.packages.length > 0) {
         tooltip.appendMarkdown('---\n\n**额度构成（到期 / 下次刷新）**\n\n');
         for (const p of credit.packages.slice(0, 6)) {
           const expiry = p.expireAt ? this.formatExpiry(p.expireAt) : '无到期时间';
-          tooltip.appendMarkdown(`- ${mdEscape(p.name)}：${p.remaining.toFixed(2)}/${p.total.toFixed(0)} · ${mdEscape(expiry)}\n\n`);
+          tooltip.appendMarkdown(`- ${mdEscape(p.name)}：${formatCredit(p.remaining)}/${p.total.toFixed(0)} · ${mdEscape(expiry)}\n\n`);
         }
       }
     } else if (snapshot) {
@@ -203,12 +194,12 @@ export class StatusBarController implements vscode.Disposable {
     if (snapshot) {
       const today = snapshot.today;
       tooltip.appendMarkdown('---\n\n**今日消耗**（今日 ⊂ 下方统计周期）\n\n');
-      tooltip.appendMarkdown(`积分 ${today.credit.toFixed(2)} · Token ${compact(today.tokens)}（${today.calls} 次请求）\n\n`);
+      tooltip.appendMarkdown(`积分 ${formatCredit(today.credit)} · Token ${compact(today.tokens)}（${today.calls} 次请求）\n\n`);
 
       tooltip.appendMarkdown('---\n\n');
       const t = snapshot.totals;
       tooltip.appendMarkdown(`**统计 Token**（近 ${getSettings().scanDays || '全部'} 天）　${compact(t.totalTokens)}\n\n`);
-      tooltip.appendMarkdown(`输入 ${compact(t.inputTokens)} + 输出 ${compact(t.outputTokens)} = ${compact(t.inputTokens + t.outputTokens)} · 缓存命中 ${compact(t.cachedTokens)}（${hitRate.toFixed(1)}%）\n\n`);
+      tooltip.appendMarkdown(`输入 ${compact(t.inputTokens)} + 输出 ${compact(t.outputTokens)} = ${compact(t.inputTokens + t.outputTokens)} · 缓存命中 ${compact(t.cachedTokens)}（${formatPercent(hitRate)}）\n\n`);
       const updated = new Date(snapshot.generatedAt).toLocaleString();
       tooltip.appendMarkdown(`更新于 ${mdEscape(updated)}${snapshot.degraded ? ' · 部分数据源异常' : ''}\n\n`);
     }
