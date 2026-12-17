@@ -32,7 +32,7 @@ export function getSettings(): ExtensionSettings {
     refreshIntervalSeconds: Math.max(10, c.get<number>('refreshIntervalSeconds', 120)),
     refreshCooldownSeconds: Math.max(5, c.get<number>('refreshCooldownSeconds', 60)),
     pauseWhenWindowUnfocused: c.get<boolean>('pauseWhenWindowUnfocused', true),
-    credentialSource: c.get('credentialSource', 'secret'),
+    credentialSource: c.get('credentialSource', 'localSnapshot'),
     homeDir: home,
     traceDir: resolveUserPath(c.get<string>('traceDir', '')) || path.join(home, 'traces'),
     projectsDir: resolveUserPath(c.get<string>('projectsDir', '')) || path.join(home, 'projects'),

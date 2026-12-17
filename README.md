@@ -31,18 +31,18 @@
 
 ## 安装（分享给同事）
 
-拿到 `workbuddy-usage-0.1.1.vsix` 后，任选一种方式安装：
+拿到 `workbuddy-usage-0.1.2.vsix` 后，任选一种方式安装：
 
 **方式一：在 VS Code 里安装**
 
 1. 打开 VS Code，点击左侧「扩展」图标。
 2. 点击扩展面板右上角的 `···`，选择「从 VSIX 安装…」。
-3. 选中 `workbuddy-usage-0.1.1.vsix`，安装完成后按提示 **重新加载窗口**。
+3. 选中 `workbuddy-usage-0.1.2.vsix`，安装完成后按提示 **重新加载窗口**。
 
 **方式二：命令行安装**
 
 ```bash
-code --install-extension workbuddy-usage-0.1.1.vsix
+code --install-extension workbuddy-usage-0.1.2.vsix
 ```
 
 安装后执行一次 **Reload Window**（或重启 VS Code），资源管理器侧边栏就会出现「WorkBuddy 用量概览」。
@@ -54,7 +54,7 @@ code --install-extension workbuddy-usage-0.1.1.vsix
 1. **打开面板**：在资源管理器侧边栏展开「WorkBuddy 用量概览」，或按 `Ctrl+Shift+P` 运行命令 **WorkBuddy Usage: 打开用量面板**。
 2. **确认数据**：默认会自动读取本机用量并请求官方积分余额。若本机已登录 WorkBuddy，通常无需额外配置。
 3. **如果积分区域为空**：说明还没有可用的登录凭据，任选其一：
-   - 在设置中将 `workbuddyUsage.credentialSource` 改为 `localSnapshot`（读取本机已有的 WorkBuddy 登录状态，推荐）；
+   - 确认本机已登录 WorkBuddy 并保持登录状态（默认会读取本机已有的 WorkBuddy 登录状态，推荐）；
    - 或运行命令 **WorkBuddy Usage: 设置 API 凭据**，按提示录入 uid 与令牌。
 
 完成后点击刷新即可看到余额与今日消耗。
@@ -73,7 +73,7 @@ code --install-extension workbuddy-usage-0.1.1.vsix
 | 窗口失焦时暂停刷新 | 开启 | 切回窗口时如已到刷新时间会立即补刷 |
 | 状态栏显示内容 | 积分 + Token | 可改为只看积分、只看 Token 或只看剩余百分比 |
 | 统计范围 | 近 30 天 | 可改为其他天数或全部 |
-| 凭据来源 | 手动录入 | 可切换为读取本机登录状态或不使用凭据 |
+| 凭据来源 | 读取本机登录状态 | 默认只读本机 WorkBuddy 登录快照，也可切换为手动录入或不使用凭据 |
 | 余额预警 | 200 积分 / 80% | 达到阈值时提醒 |
 
 完整设置项可在 VS Code 设置页中查看说明。
@@ -97,7 +97,7 @@ code --install-extension workbuddy-usage-0.1.1.vsix
 
 - **本机优先**：Token 用量、请求数、模型分布来自本机使用记录，不上传任何地方。
 - **联网范围有限**：只有获取积分余额、额度与消耗明细时才访问 WorkBuddy 官方接口。
-- **凭据安全**：手动录入的登录信息仅保存在 VS Code 的本地安全存储（SecretStorage），不会写入设置文件、项目文件或日志。
+- **凭据安全**：默认只读本机已有的 WorkBuddy 登录状态，不写回、不切换账号；如改用手动录入，登录信息仅保存在 VS Code 的本地安全存储（SecretStorage），不会写入设置文件、项目文件或日志。
 - **日志脱敏**：输出日志与诊断信息会自动隐藏令牌等敏感内容。
 - **面板安全**：侧边栏面板不加载任何外部网页脚本或第三方资源。
 
@@ -106,7 +106,7 @@ code --install-extension workbuddy-usage-0.1.1.vsix
 ## 常见问题
 
 **Q：安装后侧边栏提示「没有可提供视图数据的已注册数据提供程序」？**
-请确认安装的是最新版本（0.1.1 及以上），安装后执行一次 **Reload Window**。若仍出现，请重启 VS Code。
+请确认安装的是最新版本（0.1.2 及以上），安装后执行一次 **Reload Window**。若仍出现，请重启 VS Code。
 
 **Q：为什么切到别的软件后，用量不再自动更新？**
 这是有意设计：窗口不在前台时暂停自动刷新，避免无意义的后台请求。切回 VS Code 后，如果已超过刷新间隔，会立刻补刷一次；没到时间则继续按原节奏等待。
