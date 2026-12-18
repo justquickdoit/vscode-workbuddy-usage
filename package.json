@@ -2,7 +2,7 @@
   "name": "workbuddy-usage",
   "displayName": "WorkBuddy Usage",
   "description": "在 VS Code 中展示 WorkBuddy 的积分余额、额度构成、Token 消耗与用量统计（本地优先、凭据安全）",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "publisher": "local-dev",
   "license": "MIT",
   "engines": {

@@ -163,6 +163,18 @@ export class StatusBarController implements vscode.Disposable {
     return `${day}（${days}天后）`;
   }
 
+  /**
+   * 悬浮窗积分进度条：按剩余比例生成平行四边形块条。
+   * 旧的 █ + ░ 方案中，░（LIGHT SHADE）在 Consolas 等等宽字体下会渲染成密集横纹，视觉上是一团毛刺；
+   * 改用 ▰(U+25B0) + ▱(U+25B1)，斜边块在等宽字体下连贯干净，且不受 emoji 阴影与宽度不齐的影响。
+   */
+  private buildCreditBar(remainPct: number): string {
+    const segments = 10;
+    const safe = Math.max(0, Math.min(100, Number.isFinite(remainPct) ? remainPct : 0));
+    const filled = Math.round((safe / 100) * segments);
+    return '▰'.repeat(filled) + '▱'.repeat(segments - filled);
+  }
+
   private buildTooltip(
     snapshot: UsageSnapshot | undefined,
     remainPct: number,
@@ -178,11 +190,8 @@ export class StatusBarController implements vscode.Disposable {
 
     if (snapshot?.credits) {
       const credit = snapshot.credits;
-      const blocks = 10;
-      const filled = Math.round((remainPct / 100) * blocks);
-      const bar = '█'.repeat(filled) + '░'.repeat(blocks - filled);
       tooltip.appendMarkdown(`**积分余额**　${formatCredit(credit.remaining)} / ${formatCredit(credit.total)}\n\n`);
-      tooltip.appendMarkdown(`**剩余可用**　${formatPercent(remainPct)}　\`${bar}\`\n\n`);
+      tooltip.appendMarkdown(`**剩余可用**　**${formatPercent(remainPct)}**　${this.buildCreditBar(remainPct)}\n\n`);
       tooltip.appendMarkdown(`已用 ${formatCredit(credit.used)}（${formatPercent(credit.percent)}）\n\n`);
 
       if (credit.packages.length > 0) {
