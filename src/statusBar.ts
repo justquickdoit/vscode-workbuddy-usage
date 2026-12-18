@@ -108,9 +108,10 @@ export class StatusBarController implements vscode.Disposable {
       return;
     }
 
-    // 今日消耗片段：积分 + Token（通用缩写），在状态栏常驻显示。
+    // 今日消耗片段：积分（含人民币折算）+ Token（通用缩写），在状态栏常驻显示。
     const today = snapshot.today;
-    const todayText = `今 ${formatCredit(today.credit)}分·${compact(today.tokens)}tok`;
+    const todayCny = creditCnySuffix(today.credit);
+    const todayText = `今 ${formatCredit(today.credit)}${todayCny}·${compact(today.tokens)}tok`;
 
     switch (settings.statusBarFormat) {
       case 'credits':
@@ -130,7 +131,7 @@ export class StatusBarController implements vscode.Disposable {
         const creditText = credit
           ? `${formatCredit(credit.remaining)}/${formatCredit(credit.total)} (剩余${formatPercent(remainPct)})`
           : '余额 N/A';
-        this.item.text = `$(pulse) WB ${creditText} · 今${formatCredit(today.credit)}分/${compact(today.tokens)}tok`;
+        this.item.text = `$(pulse) WB ${creditText} · 今${formatCredit(today.credit)}${todayCny}/${compact(today.tokens)}tok`;
     }
 
     const hitRate = snapshot.totals.inputTokens > 0
