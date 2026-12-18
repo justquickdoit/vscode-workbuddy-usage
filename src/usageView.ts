@@ -290,6 +290,11 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     if (n >= 1000) { return (n / 1000).toFixed(1) + 'K'; }
     return String(Math.round(n));
   }
+  function cnySuffix(credit) {
+    var n = Number(credit) || 0;
+    if (n <= 0) { return ''; }
+    return '(¥' + (n * 0.014).toFixed(5) + ')';
+  }
   function time(ts) {
     if (!ts) { return '-'; }
     var d = new Date(ts);
@@ -331,7 +336,7 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     var kpis = [
       ['积分余额', c ? c.remaining.toFixed(2) : 'N/A', c ? c.remaining.toFixed(0) + ' / ' + c.total.toFixed(0) : '需 API 数据源'],
       ['剩余可用', c ? remainPct.toFixed(1) + '%' : 'N/A', c ? '已用 ' + c.used.toFixed(2) + ' 分' : '-'],
-      ['今日积分', today.credit.toFixed(2), '今日 ' + today.calls + ' 次请求'],
+      ['今日积分', today.credit.toFixed(2) + cnySuffix(today.credit), '今日 ' + today.calls + ' 次请求'],
       ['今日 Token', compact(today.tokens), '输入 ' + compact(today.input || 0) + ' · 输出 ' + compact(today.output || 0)],
       ['统计 Token', compact(s.totals.totalTokens), '周期累计'],
       ['缓存命中', hitRate.toFixed(1) + '%', compact(s.totals.cachedTokens) + ' token']

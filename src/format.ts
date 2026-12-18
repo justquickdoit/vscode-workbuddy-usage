@@ -5,6 +5,27 @@ export function formatCredit(value: number): string {
   return (Number.isFinite(value) ? value : 0).toFixed(2);
 }
 
+/** 每积分对应的人民币价值（元）。 */
+export const CNY_PER_CREDIT = 0.014;
+
+/**
+ * 把积分折算为人民币价值字符串，如 4.27 分 → "¥0.05978"。
+ * 积分为 0 或无效时返回空字符串，便于调用方隐藏括号以避免无意义显示。
+ */
+export function formatCreditCny(value: number): string {
+  const n = Number.isFinite(value) ? value : 0;
+  if (n <= 0) {
+    return '';
+  }
+  return `¥${(n * CNY_PER_CREDIT).toFixed(5)}`;
+}
+
+/** 生成带括号的人民币后缀，如 "(¥0.05978)"；积分为 0 时返回空字符串。 */
+export function creditCnySuffix(value: number): string {
+  const cny = formatCreditCny(value);
+  return cny ? `(${cny})` : '';
+}
+
 /** 百分比：统一保留一位小数。 */
 export function formatPercent(value: number): string {
   const safe = Number.isFinite(value) ? value : 0;

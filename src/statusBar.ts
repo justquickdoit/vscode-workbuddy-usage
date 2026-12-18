@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { getSettings } from './config';
-import { compact, formatCredit, formatPercent } from './format';
+import { compact, creditCnySuffix, formatCredit, formatPercent } from './format';
 import type { UsageService } from './usageService';
 import type { RewardsService } from './rewardsService';
 import type { UsageSnapshot, CreditSummary, RewardSnapshot } from './types';
@@ -198,7 +198,7 @@ export class StatusBarController implements vscode.Disposable {
     if (snapshot) {
       const today = snapshot.today;
       tooltip.appendMarkdown('---\n\n**今日消耗**（今日 ⊂ 下方统计周期）\n\n');
-      tooltip.appendMarkdown(`积分 ${formatCredit(today.credit)} · Token ${compact(today.tokens)}（${today.calls} 次请求）\n\n`);
+      tooltip.appendMarkdown(`积分 ${formatCredit(today.credit)}${creditCnySuffix(today.credit)} · Token ${compact(today.tokens)}（${today.calls} 次请求）\n\n`);
 
       tooltip.appendMarkdown('---\n\n');
       const t = snapshot.totals;
