@@ -5,6 +5,11 @@
   "version": "0.1.6",
   "publisher": "local-dev",
   "license": "MIT",
+  "icon": "resources/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/justquickdoit/vscode-workbuddy-usage.git"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },

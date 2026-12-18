@@ -6,5 +6,5 @@ out/**/*.map
 tsconfig.json
 node_modules/**
 *.vsix
-README.md
+.preview/**
 DESIGN.md

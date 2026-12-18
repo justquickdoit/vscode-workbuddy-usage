@@ -6,6 +6,38 @@
 
 ---
 
+## 界面预览
+
+插件图标以放大镜观察 WorkBuddy 官方猫咪形象，寓意「用量监控」，一眼即可与 WorkBuddy 关联：
+
+<p align="center"><img src="https://raw.githubusercontent.com/justquickdoit/vscode-workbuddy-usage/main/resources/icon.png" width="128" alt="WorkBuddy Usage 图标"></p>
+
+**状态栏悬浮窗**：鼠标悬停右下角状态栏即可展开，积分余额、进度条、额度构成、今日消耗、Token 统计与每日福利集中在一处：
+
+![状态栏悬浮窗](https://raw.githubusercontent.com/justquickdoit/vscode-workbuddy-usage/main/images/06-statusbar-tooltip.png)
+
+**每日福利、积分余额与今日消耗**：签到与猫猫旅行状态、连签天数集中展示；KPI 卡片列出积分余额、剩余比例、今日积分（含人民币折算）与今日 Token。
+
+![每日福利与用量总览](https://raw.githubusercontent.com/justquickdoit/vscode-workbuddy-usage/main/images/01-overview-kpi.png)
+
+**积分进度与今日各模型消耗**：积分余额进度条一目了然；各模型按积分与 Token 双维度对比，快速找出用量大户。
+
+![积分进度与模型消耗](https://raw.githubusercontent.com/justquickdoit/vscode-workbuddy-usage/main/images/02-credit-models.png)
+
+**近 14 天趋势与额度构成**：Token 与积分双趋势图配合额度包到期信息，判断是否需要调整使用节奏。
+
+![趋势图与额度构成](https://raw.githubusercontent.com/justquickdoit/vscode-workbuddy-usage/main/images/03-trends-packages.png)
+
+**统计 Token 明细**：输入 / 输出 / 缓存命中拆分清晰，附请求总数，便于核对本机统计口径。
+
+![统计 Token 明细](https://raw.githubusercontent.com/justquickdoit/vscode-workbuddy-usage/main/images/04-token-stats.png)
+
+**最近请求**：逐条列出时间、请求 ID、模型、Token、积分与数据来源，排查异常用量时可直接定位。
+
+![最近请求](https://raw.githubusercontent.com/justquickdoit/vscode-workbuddy-usage/main/images/05-recent-requests.png)
+
+---
+
 ## 它能帮你做什么
 
 - **一眼看到今日消耗**：状态栏常驻显示「剩余积分 + 今日消耗积分 + 今日 Token」，工作时余光就能看到，不用主动去查。
