@@ -163,6 +163,8 @@ export interface TravelState {
 export interface RewardSnapshot {
   generatedAt: number;
   enabled: { checkin: boolean; travel: boolean };
+  /** 下一次自动巡检的计划时间戳（毫秒）。 */
+  nextCheckAt: number;
   checkin: CheckinState;
   travel: TravelState;
 }

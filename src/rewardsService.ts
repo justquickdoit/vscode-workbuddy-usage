@@ -67,9 +67,14 @@ export class RewardsService implements vscode.Disposable {
     this.snapshot = this.state.get<RewardSnapshot>(SNAPSHOT_KEY) ?? {
       generatedAt: 0,
       enabled: { checkin: true, travel: true },
+      nextCheckAt: 0,
       checkin: emptyCheckin(),
       travel: emptyTravel()
     };
+    // 兼容旧快照缺少 nextCheckAt 字段。
+    if (!this.snapshot.nextCheckAt) {
+      this.snapshot.nextCheckAt = 0;
+    }
   }
 
   start(): void {
@@ -105,10 +110,25 @@ export class RewardsService implements vscode.Disposable {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+    const settings = getSettings();
+    if (!settings.autoCheckin && !settings.autoTravel) {
+      // 自动化关闭时不安排下一次巡检，倒计时显示为 0。
+      this.setNextCheck(0);
+      return;
+    }
+    const delay = delayMs ?? this.intervalMs();
+    this.setNextCheck(Date.now() + delay);
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.runNow(false).then(() => this.schedule());
-    }, delayMs ?? this.intervalMs());
+    }, delay);
+  }
+
+  /** 写入下次检查时间，持久化并通知面板刷新倒计时。 */
+  private setNextCheck(at: number): void {
+    this.snapshot = { ...this.snapshot, nextCheckAt: at };
+    void this.state.update(SNAPSHOT_KEY, this.snapshot);
+    this.emitter.fire(this.snapshot);
   }
 
   private async doRun(force: boolean): Promise<RewardSnapshot> {
@@ -120,7 +140,8 @@ export class RewardsService implements vscode.Disposable {
       this.snapshot = {
         ...this.snapshot,
         generatedAt: Date.now(),
-        enabled: { checkin: false, travel: false }
+        enabled: { checkin: false, travel: false },
+        nextCheckAt: 0
       };
       this.emitter.fire(this.snapshot);
       return this.snapshot;
@@ -268,6 +289,7 @@ export class RewardsService implements vscode.Disposable {
     this.snapshot = {
       generatedAt: now,
       enabled: { checkin: settings.autoCheckin, travel: settings.autoTravel },
+      nextCheckAt: this.snapshot.nextCheckAt,
       checkin,
       travel
     };

@@ -129,23 +129,25 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   button.sec { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
   .primary-btn { width: 100%; padding: 8px 10px; font-size: 12px; font-weight: 600; border-radius: 5px; }
   /* 每日福利卡片 */
-  .rewards-card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; background: linear-gradient(135deg, var(--vscode-editorWidget-background), var(--vscode-editor-background)); }
-  .rewards-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .rewards-card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; background: var(--vscode-editorWidget-background); }
+  .rewards-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .rewards-title { font-size: 12px; font-weight: 650; }
   .rewards-auto { font-size: 9px; font-weight: 500; padding: 1px 6px; border-radius: 8px; margin-left: 5px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); vertical-align: 1px; }
-  .rewards-time { font-size: 10px; opacity: .5; font-variant-numeric: tabular-nums; }
+  .rewards-countdown { font-size: 10px; opacity: .6; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .rewards-body { display: flex; flex-direction: column; }
-  .reward-item { display: flex; align-items: center; gap: 9px; padding: 5px 0; }
-  .reward-icon { width: 26px; height: 26px; flex: 0 0 auto; display: grid; place-items: center; font-size: 14px; border-radius: 6px; background: var(--vscode-button-secondaryBackground); }
-  .reward-info { min-width: 0; flex: 1; }
+  .reward-item { position: relative; padding: 5px 0; min-height: 32px; }
   .reward-name { font-size: 11px; font-weight: 600; }
-  .reward-desc { font-size: 10px; opacity: .65; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .reward-credit { font-size: 12px; font-weight: 650; color: var(--vscode-charts-green, #23d18b); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .reward-desc { font-size: 10px; opacity: .65; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 48px; }
+  .reward-credit { position: absolute; right: 0; top: 5px; font-size: 12px; font-weight: 650; color: var(--vscode-charts-green, #23d18b); font-variant-numeric: tabular-nums; }
   .reward-sep { height: 1px; background: var(--vscode-panel-border); opacity: .6; }
   .rewards-foot { margin-top: 8px; }
   .done { color: var(--vscode-charts-green, #23d18b); }
   .pending { color: var(--vscode-charts-yellow, #e5c07b); }
   .err { color: var(--vscode-charts-red, #f14c4c); }
+  /* 旅行进行中的转圈图标 */
+  .travel-spin { display: none; width: 11px; height: 11px; margin-left: 6px; vertical-align: -1px; border: 1.5px solid var(--vscode-panel-border); border-top-color: var(--vscode-charts-blue, #3794ff); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  .travel-spin.on { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-bottom: 4px; }
   .card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 10px; background: var(--vscode-editorWidget-background); }
   .label { font-size: 10px; opacity: .72; letter-spacing: .3px; }
@@ -193,30 +195,24 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 <!-- 每日福利：签到与猫猫旅行的集中操作区 -->
 <div class="rewards-card" id="rewards-card">
   <div class="rewards-head">
-    <div class="rewards-title">🎁 每日福利 <span class="rewards-auto" id="rewards-auto">自动</span></div>
-    <div class="rewards-time" id="rewards-time">—</div>
+    <div class="rewards-title">每日福利 <span class="rewards-auto" id="rewards-auto">自动</span></div>
+    <div class="rewards-countdown" id="rewards-countdown">下次检查 —</div>
   </div>
   <div class="rewards-body">
-    <div class="reward-item" id="reward-checkin">
-      <div class="reward-icon">✅</div>
-      <div class="reward-info">
-        <div class="reward-name">每日签到</div>
-        <div class="reward-desc" id="reward-checkin-desc">读取中…</div>
-      </div>
+    <div class="reward-item">
+      <div class="reward-name">每日签到</div>
+      <div class="reward-desc" id="reward-checkin-desc">读取中…</div>
       <div class="reward-credit" id="reward-checkin-credit"></div>
     </div>
     <div class="reward-sep"></div>
-    <div class="reward-item" id="reward-travel">
-      <div class="reward-icon">🐱</div>
-      <div class="reward-info">
-        <div class="reward-name">猫猫旅行</div>
-        <div class="reward-desc" id="reward-travel-desc">读取中…</div>
-      </div>
+    <div class="reward-item">
+      <div class="reward-name">猫猫旅行<span class="travel-spin" id="travel-spin"></span></div>
+      <div class="reward-desc" id="reward-travel-desc">读取中…</div>
       <div class="reward-credit" id="reward-travel-credit"></div>
     </div>
   </div>
   <div class="rewards-foot">
-    <button id="btn-rewards" class="primary-btn">⚡ 立即签到 · 派猫猫</button>
+    <button id="btn-rewards" class="primary-btn">立即签到 · 派猫猫</button>
   </div>
 </div>
 
@@ -457,6 +453,19 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     return value > 0 ? '+' + (Number.isInteger(value) ? value : value.toFixed(0)) : '';
   }
 
+  var nextCheckAt = 0;
+  var countdownTicker = null;
+
+  function updateCountdown() {
+    var el = document.getElementById('rewards-countdown');
+    if (!nextCheckAt || !el) { if (el) { el.textContent = '已暂停'; } return; }
+    var left = nextCheckAt - Date.now();
+    if (left <= 0) { el.textContent = '检查中…'; return; }
+    var mins = Math.floor(left / 60000);
+    var secs = Math.floor((left % 60000) / 1000);
+    el.textContent = '下次检查 ' + mins + ':' + String(secs).padStart(2, '0');
+  }
+
   function renderRewards(r) {
     if (!r) { return; }
     var c = r.checkin || {};
@@ -465,11 +474,8 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     var travelDone = t.lastAction === 'claimed';
     var checkinErr = c.lastAction === 'error';
     var travelErr = t.lastAction === 'error';
+    var traveling = t.state === 'traveling' || t.lastAction === 'traveling';
 
-    var ci = document.getElementById('reward-checkin');
-    var ti = document.getElementById('reward-travel');
-    ci.querySelector('.reward-icon').textContent = checkinErr ? '⚠️' : (checkinDone ? '✅' : '🟡');
-    ti.querySelector('.reward-icon').textContent = travelErr ? '⚠️' : (travelDone ? '✅' : (t.state === 'traveling' ? '🚶' : '🐱'));
     document.getElementById('reward-checkin-desc').textContent = c.message || '—';
     document.getElementById('reward-travel-desc').textContent = t.message || '—';
     var cc = document.getElementById('reward-checkin-credit');
@@ -480,11 +486,16 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     tc.className = 'reward-credit' + (tc.textContent ? ' done' : '');
     document.getElementById('reward-checkin-desc').className = 'reward-desc' + (checkinErr ? ' err' : (checkinDone ? ' done' : ' pending'));
     document.getElementById('reward-travel-desc').className = 'reward-desc' + (travelErr ? ' err' : (travelDone ? ' done' : ' pending'));
+    document.getElementById('travel-spin').className = 'travel-spin' + (traveling ? ' on' : '');
 
     var auto = r.enabled && (r.enabled.checkin || r.enabled.travel);
     document.getElementById('rewards-auto').textContent = auto ? '自动' : '手动';
     document.getElementById('rewards-auto').style.display = auto ? '' : 'none';
-    document.getElementById('rewards-time').textContent = r.generatedAt ? time(r.generatedAt) : '—';
+    nextCheckAt = Number(r.nextCheckAt) || 0;
+    updateCountdown();
+    if (!countdownTicker) {
+      countdownTicker = setInterval(updateCountdown, 1000);
+    }
   }
 
   function render(s) {

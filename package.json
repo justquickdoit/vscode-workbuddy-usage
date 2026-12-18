@@ -250,23 +250,7 @@
       ]
     },
     "menus": {
-      "view/title": [
-        {
-          "command": "workbuddyUsage.refresh",
-          "when": "view == workbuddyUsage.overviewV2",
-          "group": "navigation@1"
-        },
-        {
-          "command": "workbuddyUsage.openUsagePage",
-          "when": "view == workbuddyUsage.overviewV2",
-          "group": "navigation@2"
-        },
-        {
-          "command": "workbuddyUsage.runRewardsNow",
-          "when": "view == workbuddyUsage.overviewV2",
-          "group": "navigation@3"
-        }
-      ],
+      "view/title": [],
       "commandPalette": [
         {
           "command": "workbuddyUsage.refresh",
