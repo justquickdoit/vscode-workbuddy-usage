@@ -1,4 +1,16 @@
-import type { BillingRow, CreditPackage, CreditSummary, ErrorCode, ExtensionSettings, SourceHealth } from './types';
+import type {
+  BillingRow,
+  CheckinAction,
+  CheckinState,
+  CreditPackage,
+  CreditSummary,
+  ErrorCode,
+  ExtensionSettings,
+  SourceHealth,
+  TravelAction,
+  TravelState,
+  TravelStateCode
+} from './types';
 import type { CredentialManager } from './credentials';
 import type { Credentials } from './types';
 import type { SafeLogger } from './logger';
@@ -8,6 +20,16 @@ const PATH_SUMMARY = '/billing/meter/get-user-resource-summary';
 const PATH_RESOURCE = '/v2/billing/meter/get-user-resource';
 const PATH_BILLING = '/billing/meter/get-user-request-usage';
 const PATH_REFRESH = '/v2/plugin/auth/token/refresh';
+
+// 签到与猫猫旅行接口（www.workbuddy.cn 同域，复用本机 token 鉴权）
+const PATH_CHECKIN_STATUS = '/v2/billing/meter/checkin-activity-status';
+const PATH_CHECKIN = '/v2/billing/meter/daily-checkin';
+const PATH_TRAVEL_STATUS = '/activity/growth/buddy/travel/status';
+const PATH_TRAVEL_DEPART = '/activity/growth/buddy/travel/depart';
+const PATH_TRAVEL_CLAIM = '/activity/growth/buddy/travel/claim';
+const PATH_BUDDY_AGREEMENT = '/activity/growth/buddy/agreement';
+const PATH_BUDDY_FIRST = '/activity/growth/buddy/first';
+const PATH_BUDDY_INFO = '/activity/growth/buddy/info';
 
 const REMAINING_KEYS = [
   'TotalCredits', 'totalCredits', 'remainingCredits', 'availableCredits', 'remainingCredit', 'availableCredit',
@@ -92,6 +114,23 @@ function atPath(root: unknown, dotPath: string): unknown {
     node = node[part];
   }
   return node;
+}
+
+/** 从响应中提取业务载荷：优先 data，其次 data.Response.Data，最后根节点。 */
+function payloadOf(raw: unknown): any {
+  const root: any = raw;
+  if (!isObject(root)) {
+    return {};
+  }
+  const data = root.data ?? root.Response?.Data ?? root;
+  if (isObject(data?.Response?.Data)) {
+    return data.Response.Data;
+  }
+  return isObject(data) ? data : {};
+}
+
+function boolOf(value: unknown): boolean {
+  return value === true || value === 1 || value === 'true' || value === '1';
 }
 
 function findPackageArrays(node: unknown, depth = 0, out: any[][] = []): any[][] {
@@ -184,8 +223,21 @@ export class WorkbuddyApiProvider {
     extra: Record<string, string> = {},
     retry = true
   ): Promise<unknown> {
+    return this.request('POST', route, body, cred, settings, extra, retry);
+  }
+
+  /** 通用鉴权请求；支持 GET（旅行状态等接口为 GET），401/403 时刷新令牌重试一次。 */
+  private async request(
+    method: 'GET' | 'POST',
+    route: string,
+    body: unknown,
+    cred: Credentials,
+    settings: ExtensionSettings,
+    extra: Record<string, string> = {},
+    retry = true
+  ): Promise<unknown> {
     const response = await fetch(`${this.base}${route}`, {
-      method: 'POST',
+      method,
       headers: {
         'Authorization': `Bearer ${cred.accessToken}`,
         'X-User-Id': cred.uid,
@@ -196,7 +248,7 @@ export class WorkbuddyApiProvider {
         'Referer': `${BASE}/profile/plans-usage`,
         ...extra
       },
-      body: JSON.stringify(body),
+      body: method === 'POST' ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(settings.requestTimeoutMs)
     });
 
@@ -205,7 +257,7 @@ export class WorkbuddyApiProvider {
       if (refreshed) {
         const next = { ...cred, accessToken: refreshed };
         await this.credentials.updateAccessToken(refreshed);
-        return this.postJson(route, body, next, settings, extra, false);
+        return this.request(method, route, body, next, settings, extra, false);
       }
     }
     if (!response.ok) {
@@ -421,6 +473,234 @@ export class WorkbuddyApiProvider {
       });
     }
     return out.filter((row) => row.requestTime > 0 || row.credit > 0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 每日签到 / 猫猫旅行
+  // 以下方法只做「单次 HTTP 调用 + 字段解析」，幂等与调度由 RewardsService 负责。
+  // ---------------------------------------------------------------------------
+
+  private async getRewardCredential(settings: ExtensionSettings): Promise<Credentials | undefined> {
+    return this.credentials.get(settings);
+  }
+
+  /** 查询签到活动状态；返回是否已签到、连续天数、单日积分与活动期次。 */
+  async checkinStatus(settings: ExtensionSettings): Promise<{
+    active: boolean;
+    todayCheckedIn: boolean;
+    streakDays: number;
+    dailyCredit: number;
+    season?: number;
+    endTime?: string;
+  }> {
+    const cred = await this.getRewardCredential(settings);
+    if (!cred) {
+      throw new Error('签到需要可用凭据，但未找到。请运行 “WorkBuddy Usage: 设置 API 凭据” 或检查本机登录状态。');
+    }
+    const headers = { Referer: `${BASE}/profile/plans-usage` };
+    const raw: any = await this.request('POST', PATH_CHECKIN_STATUS, {}, cred, settings, headers);
+    const data = payloadOf(raw);
+    const activeRaw = deepFind(data, ['active']) ?? raw?.active;
+    return {
+      // 字段缺失时默认活动开启；只有明确为 false/0 才视为关闭，避免误跳过签到。
+      active: activeRaw === undefined ? true : boolOf(activeRaw),
+      todayCheckedIn: boolOf(deepFind(data, ['today_checked_in', 'todayCheckedIn', 'checkedInToday', 'signedToday'])),
+      streakDays: num(deepFind(data, ['streak_days', 'streakDays', 'continuousDays'])),
+      dailyCredit: num(deepFind(data, ['daily_credit', 'dailyCredit', 'credit'])),
+      season: (() => {
+        const s = deepFind(data, ['season']);
+        const n = Number(s);
+        return Number.isFinite(n) && n > 0 ? n : undefined;
+      })(),
+      endTime: (() => {
+        const e = deepFind(data, ['end_time', 'endTime']);
+        return typeof e === 'string' ? e : undefined;
+      })()
+    };
+  }
+
+  /**
+   * 执行每日签到。接口本身幂等：已签到时服务端通常返回业务码（如 10001）而非积分。
+   * 返回 claimed 表示本次确实领到积分，already 表示服务端判定今日已签。
+   */
+  async doCheckin(settings: ExtensionSettings): Promise<{ action: CheckinAction; credit: number; streakDays: number; message: string }> {
+    const cred = await this.getRewardCredential(settings);
+    if (!cred) {
+      return { action: 'error', credit: 0, streakDays: 0, message: '未找到可用凭据' };
+    }
+    try {
+      const headers = { Referer: `${BASE}/profile/plans-usage` };
+      const raw: any = await this.request('POST', PATH_CHECKIN, {}, cred, settings, headers);
+      const data = payloadOf(raw);
+      const credit = num(deepFind(data, ['credit', 'credits', 'gainCredit', 'reward']) ?? deepFind(raw, ['credit', 'credits']));
+      const streakDays = num(deepFind(data, ['streak_days', 'streakDays']) ?? deepFind(raw, ['streak_days', 'streakDays']));
+      const code = num(deepFind(raw, ['code']) ?? deepFind(data, ['code']));
+      const msgRaw = deepFind(raw, ['message', 'msg']) ?? deepFind(data, ['message', 'msg']);
+      const message = typeof msgRaw === 'string' ? msgRaw : '';
+
+      if (credit > 0) {
+        return { action: 'claimed', credit, streakDays, message: message || `签到成功，获得 ${credit} 积分` };
+      }
+      // 已签到：业务码 10001 或消息含“已签到”。
+      if (code === 10001 || /已签|already|重复|明天再来/i.test(message)) {
+        return { action: 'already', credit: 0, streakDays, message: message || '今日已签到' };
+      }
+      if (code > 0 || message) {
+        return { action: 'error', credit: 0, streakDays, message: message || `签到未成功（code=${code}）` };
+      }
+      return { action: 'error', credit: 0, streakDays, message: '签到响应未识别到积分字段' };
+    } catch (err) {
+      return { action: 'error', credit: 0, streakDays: 0, message: err instanceof Error ? err.message : '签到请求失败' };
+    }
+  }
+
+  /** 查询旅行状态：idle（在家）/ traveling（在路上）/ arrived（已到达可领取）。 */
+  async travelStatus(settings: ExtensionSettings): Promise<{
+    state: TravelStateCode;
+    dailyLimitReached: boolean;
+    credit: number;
+    raw: unknown;
+  }> {
+    const cred = await this.getRewardCredential(settings);
+    if (!cred) {
+      throw new Error('旅行状态查询需要可用凭据');
+    }
+    const headers = { Referer: `${BASE}/activity/growth` };
+    let raw: any;
+    try {
+      raw = await this.request('GET', PATH_TRAVEL_STATUS, undefined, cred, settings, headers);
+    } catch {
+      // 部分客户端版本该接口为 POST，降级重试一次。
+      raw = await this.request('POST', PATH_TRAVEL_STATUS, {}, cred, settings, headers);
+    }
+    const data = payloadOf(raw);
+    const stateRaw = deepFind(data, ['state', 'status', 'travelState']) ?? deepFind(raw, ['state', 'status']);
+    const stateText = typeof stateRaw === 'string' ? stateRaw.toLowerCase() : '';
+    let state: TravelStateCode = 'unknown';
+    if (/arriv|done|finish|complete|back|到达|已到/.test(stateText)) {
+      state = 'arrived';
+    } else if (/travel|going|路上|旅行中|在路上/.test(stateText)) {
+      state = 'traveling';
+    } else if (/idle|home|inactive|ready|在家|空闲/.test(stateText)) {
+      state = 'idle';
+    }
+    const limit = deepFind(data, ['daily_limit_reached', 'dailyLimitReached', 'reached', 'limit']) ??
+      deepFind(raw, ['daily_limit_reached', 'dailyLimitReached']);
+    return {
+      state,
+      dailyLimitReached: boolOf(limit),
+      credit: num(deepFind(data, ['credit', 'credits', 'reward'])),
+      raw
+    };
+  }
+
+  /** 同意领养协议（幂等，只需一次）。 */
+  async agreeBuddy(settings: ExtensionSettings): Promise<boolean> {
+    const cred = await this.getRewardCredential(settings);
+    if (!cred) {
+      return false;
+    }
+    try {
+      const headers = { Referer: `${BASE}/activity/growth` };
+      await this.request('POST', PATH_BUDDY_AGREEMENT, { agree: true }, cred, settings, headers);
+      return true;
+    } catch (err) {
+      this.logger.warn(`同意领养协议失败：${err instanceof Error ? err.message : '未知错误'}`);
+      return false;
+    }
+  }
+
+  /**
+   * 首次领养猫猫（一次性奖励）。仅在尚无 active buddy 时调用。
+   * 返回是否领养成功以及 instance_id。
+   */
+  async adoptBuddy(settings: ExtensionSettings): Promise<{ ok: boolean; instanceId?: number; message: string }> {
+    const cred = await this.getRewardCredential(settings);
+    if (!cred) {
+      return { ok: false, message: '未找到可用凭据' };
+    }
+    try {
+      const headers = { Referer: `${BASE}/activity/growth` };
+      const raw: any = await this.request('POST', PATH_BUDDY_FIRST, {}, cred, settings, headers);
+      const data = payloadOf(raw);
+      const instanceId = num(deepFind(data, ['instance_id', 'instanceId', 'buddy_id', 'buddyId', 'id']));
+      const code = num(deepFind(raw, ['code']) ?? deepFind(data, ['code']));
+      const msgRaw = deepFind(raw, ['message', 'msg']) ?? deepFind(data, ['message', 'msg']);
+      const message = typeof msgRaw === 'string' ? msgRaw : '';
+      if (instanceId > 0) {
+        return { ok: true, instanceId, message: message || '领养成功' };
+      }
+      return { ok: true, message: message || '领养请求已完成（未解析到 instance_id）' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : '领养失败' };
+    }
+  }
+
+  /** 获取当前猫猫的 instance_id（用于派遣时作为 buddy_id 传入）。 */
+  async buddyInfo(settings: ExtensionSettings): Promise<{ instanceId?: number; hasBuddy: boolean }> {
+    const cred = await this.getRewardCredential(settings);
+    if (!cred) {
+      return { hasBuddy: false };
+    }
+    try {
+      const headers = { Referer: `${BASE}/activity/growth` };
+      let raw: any;
+      try {
+        raw = await this.request('GET', PATH_BUDDY_INFO, undefined, cred, settings, headers);
+      } catch {
+        raw = await this.request('POST', PATH_BUDDY_INFO, {}, cred, settings, headers);
+      }
+      const data = payloadOf(raw);
+      const instanceId = num(deepFind(data, ['instance_id', 'instanceId', 'buddy_id', 'buddyId', 'id']));
+      return { instanceId: instanceId > 0 ? instanceId : undefined, hasBuddy: instanceId > 0 };
+    } catch {
+      return { hasBuddy: false };
+    }
+  }
+
+  /** 派遣猫猫旅行。locationId 默认 1（咖啡馆），buddyId 来自 buddyInfo.instance_id。 */
+  async departTravel(settings: ExtensionSettings, locationId: number, buddyId?: number): Promise<{ ok: boolean; message: string }> {
+    const cred = await this.getRewardCredential(settings);
+    if (!cred) {
+      return { ok: false, message: '未找到可用凭据' };
+    }
+    try {
+      const headers = { Referer: `${BASE}/activity/growth` };
+      const body: Record<string, number> = { location_id: locationId };
+      if (buddyId && buddyId > 0) {
+        body.buddy_id = buddyId;
+      }
+      await this.request('POST', PATH_TRAVEL_DEPART, body, cred, settings, headers);
+      return { ok: true, message: '已派遣猫猫旅行' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : '派遣失败' };
+    }
+  }
+
+  /** 领取旅行奖励。接口幂等：无可领奖励时返回业务码或 0 积分。 */
+  async claimTravel(settings: ExtensionSettings): Promise<{ action: TravelAction; credit: number; message: string }> {
+    const cred = await this.getRewardCredential(settings);
+    if (!cred) {
+      return { action: 'error', credit: 0, message: '未找到可用凭据' };
+    }
+    try {
+      const headers = { Referer: `${BASE}/activity/growth` };
+      const raw: any = await this.request('POST', PATH_TRAVEL_CLAIM, {}, cred, settings, headers);
+      const data = payloadOf(raw);
+      const credit = num(deepFind(data, ['credit', 'credits', 'gainCredit', 'reward']) ?? deepFind(raw, ['credit', 'credits']));
+      const code = num(deepFind(raw, ['code']) ?? deepFind(data, ['code']));
+      const msgRaw = deepFind(raw, ['message', 'msg']) ?? deepFind(data, ['message', 'msg']);
+      const message = typeof msgRaw === 'string' ? msgRaw : '';
+      if (credit > 0) {
+        return { action: 'claimed', credit, message: message || `领取旅行奖励 ${credit} 积分` };
+      }
+      if (code > 0 || message) {
+        return { action: 'skipped', credit: 0, message: message || '暂无可领取的旅行奖励' };
+      }
+      return { action: 'skipped', credit: 0, message: '旅行奖励响应未识别到积分字段' };
+    } catch (err) {
+      return { action: 'error', credit: 0, message: err instanceof Error ? err.message : '领取旅行奖励失败' };
+    }
   }
 
   private classify(err: unknown): { code: SourceHealthAlias['code']; message: string } {

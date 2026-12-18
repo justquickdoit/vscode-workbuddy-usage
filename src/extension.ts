@@ -5,11 +5,13 @@ import { SafeLogger } from './logger';
 import { LocalTraceProvider } from './localTraceProvider';
 import { WorkbuddyApiProvider } from './apiProvider';
 import { UsageService } from './usageService';
+import { RewardsService } from './rewardsService';
 import { StatusBarController } from './statusBar';
 import { UsageViewProvider } from './usageView';
 import type { ErrorCode, UsageSnapshot } from './types';
 
 let service: UsageService | undefined;
+let rewards: RewardsService | undefined;
 let logger: SafeLogger | undefined;
 let lastHealthSignature = '';
 
@@ -20,6 +22,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const api = new WorkbuddyApiProvider(credentials, logger);
 
   service = new UsageService(local, api, context.globalState, logger);
+  rewards = new RewardsService(api, context.globalState, logger);
   const view = new UsageViewProvider(context.extensionUri, service, logger);
 
   // 在 activate 早期同步注册视图 provider，确保 VS Code 恢复布局时 provider 已就绪。
@@ -32,8 +35,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   logger.info(`视图 provider 已注册：${UsageViewProvider.viewId}`);
 
-  const statusBar = new StatusBarController(service);
-  context.subscriptions.push(service, statusBar, logger);
+  const statusBar = new StatusBarController(service, rewards);
+  context.subscriptions.push(service, rewards, statusBar, logger);
 
   context.subscriptions.push(
     service.onDidUpdate((snapshot) => {
@@ -136,6 +139,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     void vscode.window.showInformationMessage('WorkBuddy Usage：诊断信息（已脱敏）已复制到剪贴板。');
   });
 
+  register('workbuddyUsage.runRewardsNow', async () => {
+    const snap = await rewards?.runNow(true);
+    const msg = `WorkBuddy 每日福利已执行：签到=${snap?.checkin.lastAction ?? 'N/A'}，旅行=${snap?.travel.lastAction ?? 'N/A'}`;
+    void vscode.window.setStatusBarMessage(msg, 4000);
+  });
+
+  register('workbuddyUsage.rewardsStatus', async () => {
+    const snap = rewards?.getSnapshot();
+    if (!snap) {
+      void vscode.window.showInformationMessage('WorkBuddy Usage：奖励状态尚未初始化。');
+      return;
+    }
+    const c = snap.checkin;
+    const t = snap.travel;
+    const lines = [
+      `签到：${c.lastAction} · ${c.message}${c.lastDate ? ` · 最近签到 ${c.lastDate}` : ''}`,
+      `旅行：${t.lastAction} · ${t.message}${t.state !== 'unknown' ? ` · 状态 ${t.state}` : ''}`
+    ];
+    void vscode.window.showInformationMessage(`WorkBuddy 每日福利状态\n${lines.join('\n')}`);
+  });
+
   // 配置变化后做轻量防抖刷新，避免拖动设置时反复扫描。
   let debounce: NodeJS.Timeout | undefined;
   context.subscriptions.push(
@@ -154,10 +178,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   service.start();
   void service.refresh('manual');
+  rewards.start();
 }
 
 export function deactivate(): void {
   service = undefined;
+  rewards = undefined;
   logger = undefined;
 }
 

@@ -2,7 +2,7 @@
   "name": "workbuddy-usage",
   "displayName": "WorkBuddy Usage",
   "description": "在 VS Code 中展示 WorkBuddy 的积分余额、额度构成、Token 消耗与用量统计（本地优先、凭据安全）",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "local-dev",
   "license": "MIT",
   "engines": {
@@ -53,6 +53,14 @@
       {
         "command": "workbuddyUsage.copyDiagnostics",
         "title": "WorkBuddy Usage: 复制诊断信息（已脱敏）"
+      },
+      {
+        "command": "workbuddyUsage.runRewardsNow",
+        "title": "WorkBuddy Usage: 立即签到并派猫猫旅行"
+      },
+      {
+        "command": "workbuddyUsage.rewardsStatus",
+        "title": "WorkBuddy Usage: 查看每日福利状态"
       }
     ],
     "configuration": {
@@ -193,6 +201,41 @@
           "type": "string",
           "default": "https://www.codebuddy.cn/profile/usage",
           "description": "官方用量页地址，用于“打开官方用量页”命令。"
+        },
+        "workbuddyUsage.autoCheckin": {
+          "type": "boolean",
+          "default": true,
+          "description": "每天自动签到领取积分（约 +100/天）。签到以服务端状态为准，重复运行不会重复领取。"
+        },
+        "workbuddyUsage.checkinHour": {
+          "type": "number",
+          "default": 9,
+          "minimum": 0,
+          "maximum": 23,
+          "description": "每天从几点开始执行签到（本地时间）。默认 9 点；设为 0 表示开机后立即执行。"
+        },
+        "workbuddyUsage.autoTravel": {
+          "type": "boolean",
+          "default": true,
+          "description": "自动派遣猫猫旅行并在到达后领取旅行积分（约 +5~10/天）。按服务端状态机执行，幂等。"
+        },
+        "workbuddyUsage.rewardCheckIntervalMinutes": {
+          "type": "number",
+          "default": 30,
+          "minimum": 5,
+          "maximum": 720,
+          "description": "签到与旅行的巡检间隔（分钟）。失败时会按指数退避放慢，最长 2 小时。"
+        },
+        "workbuddyUsage.travelLocationId": {
+          "type": "number",
+          "default": 1,
+          "minimum": 1,
+          "description": "猫猫旅行的目的地 ID（1=咖啡馆）。不同客户端版本的可选地点可能不同。"
+        },
+        "workbuddyUsage.rewardNotifyOnClaim": {
+          "type": "boolean",
+          "default": false,
+          "description": "成功领取签到或旅行积分时弹出通知。默认关闭，保持低打扰。"
         }
       }
     },
@@ -217,6 +260,11 @@
           "command": "workbuddyUsage.openUsagePage",
           "when": "view == workbuddyUsage.overviewV2",
           "group": "navigation@2"
+        },
+        {
+          "command": "workbuddyUsage.runRewardsNow",
+          "when": "view == workbuddyUsage.overviewV2",
+          "group": "navigation@3"
         }
       ],
       "commandPalette": [

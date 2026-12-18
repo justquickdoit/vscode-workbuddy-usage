@@ -48,6 +48,12 @@ export function getSettings(): ExtensionSettings {
     apiRemainingPath: c.get<string>('apiRemainingPath', '').trim(),
     apiTotalPath: c.get<string>('apiTotalPath', '').trim(),
     apiUsedPath: c.get<string>('apiUsedPath', '').trim(),
-    officialUsageUrl: c.get<string>('officialUsageUrl', 'https://www.codebuddy.cn/profile/usage')
+    officialUsageUrl: c.get<string>('officialUsageUrl', 'https://www.codebuddy.cn/profile/usage'),
+    autoCheckin: c.get<boolean>('autoCheckin', true),
+    checkinHour: Math.max(0, Math.min(23, c.get<number>('checkinHour', 9))),
+    autoTravel: c.get<boolean>('autoTravel', true),
+    rewardCheckIntervalMinutes: Math.max(5, c.get<number>('rewardCheckIntervalMinutes', 30)),
+    travelLocationId: Math.max(1, c.get<number>('travelLocationId', 1)),
+    rewardNotifyOnClaim: c.get<boolean>('rewardNotifyOnClaim', false)
   };
 }

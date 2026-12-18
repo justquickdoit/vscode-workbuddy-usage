@@ -125,6 +125,48 @@ export interface UsageSnapshot {
   degraded: boolean;
 }
 
+/** 每日签到动作结果。 */
+export type CheckinAction = 'claimed' | 'already' | 'skipped' | 'error';
+
+/** 猫猫旅行动作结果。 */
+export type TravelAction = 'claimed' | 'departed' | 'adopted' | 'traveling' | 'limit' | 'skipped' | 'error';
+
+/** 服务端旅行状态。 */
+export type TravelStateCode = 'idle' | 'traveling' | 'arrived' | 'unknown';
+
+export interface CheckinState {
+  /** 最后一次成功签到的本地日期 YYYY-MM-DD。 */
+  lastDate: string;
+  streakDays: number;
+  lastCredit: number;
+  active: boolean;
+  season?: number;
+  endTime?: string;
+  lastAction: CheckinAction;
+  message: string;
+  updatedAt: number;
+}
+
+export interface TravelState {
+  state: TravelStateCode;
+  /** 最后一次派发的本地日期 YYYY-MM-DD。 */
+  lastDepartDate: string;
+  /** 最后一次领取到积分的本地日期 YYYY-MM-DD。 */
+  lastClaimDate: string;
+  dailyLimitReached: boolean;
+  lastCredit: number;
+  lastAction: TravelAction;
+  message: string;
+  updatedAt: number;
+}
+
+export interface RewardSnapshot {
+  generatedAt: number;
+  enabled: { checkin: boolean; travel: boolean };
+  checkin: CheckinState;
+  travel: TravelState;
+}
+
 export interface ExtensionSettings {
   mode: SourceMode;
   autoRefresh: boolean;
@@ -148,4 +190,10 @@ export interface ExtensionSettings {
   apiTotalPath: string;
   apiUsedPath: string;
   officialUsageUrl: string;
+  autoCheckin: boolean;
+  checkinHour: number;
+  autoTravel: boolean;
+  rewardCheckIntervalMinutes: number;
+  travelLocationId: number;
+  rewardNotifyOnClaim: boolean;
 }

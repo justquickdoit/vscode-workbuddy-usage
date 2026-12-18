@@ -2,9 +2,11 @@
 
 ## 目标与非目标
 
-**目标**：在 VS Code 内提供可信的 WorkBuddy 用量视图；Token 数据本地可信、积分数据来自官方接口；凭据不落盘到项目目录；上游格式变化时降级而非误报。
+**目标**：在 VS Code 内提供可信的 WorkBuddy 用量视图；Token 数据本地可信、积分数据来自官方接口；凭据不落盘到项目目录；上游格式变化时降级而非误报。提供每日签到与猫猫旅行的自动化领取（均为产品内日常福利，幂等、低打扰）。
 
-**非目标**：不改写 WorkBuddy 数据、不切换账号、不自动签到、不逆向加密字段、不给出“1 积分 ≈ N token”的伪精确换算。
+**非目标**：不改写 WorkBuddy 本地数据、不切换账号、不批量刷分或作用于他人账号、不逆向加密字段、不给出“1 积分 ≈ N token”的伪精确换算。
+
+> 说明：0.1.4 起新增「每日福利」自动化，属于对上述原「不自动签到」非目标的有意变更。所有写操作都通过官方接口、以服务端状态为准，仅作用于当前登录账号，重复触发不会重复领取。
 
 ## 数据契约
 
@@ -22,10 +24,18 @@ UsageSnapshot { generatedAt, mode, credits?, totals, byDay[], byModel[], recent[
 ```
 extension.ts → statusBar.ts / usageView.ts
              → usageService.ts → localTraceProvider.ts
-                               → apiProvider.ts → credentials.ts
+             → rewardsService.ts → apiProvider.ts → credentials.ts
 ```
 
-依赖单向：`usageService` 只依赖 Provider 接口语义，不关心文件/HTTP 细节。新增数据源（例如 CodeBuddy CLI）时只需新增 Provider，不改 UI。
+依赖单向：`usageService` / `rewardsService` 只依赖 Provider 接口语义，不关心文件/HTTP 细节。`rewardsService` 复用 `apiProvider` 的鉴权请求（含 401/403 令牌刷新），自身只负责调度与幂等状态机。新增数据源（例如 CodeBuddy CLI）时只需新增 Provider，不改 UI。
+
+## 每日福利自动化（0.1.4+）
+
+- **签到**：`checkin-activity-status` 查询当期活动与 `today_checked_in`；未签且过了 `checkinHour` 才调 `daily-checkin`。领取成功或服务端判定已签都写入 `lastDate`，天然幂等。活动 `end_time` 过后会提示换期，不写死活动名。
+- **旅行**：三态状态机 `idle →（depart）→ traveling →（到账）arrived →（claim）→ idle`。`idle` 且未达每日上限且当天未派过才派发；`traveling` 跳过；`arrived` 领取奖励。首次派发前检测有无 active buddy，无则同意协议 + 领养。派遣时 `buddy_id` 取 `buddy/info` 的 `instance_id`。
+- **幂等依据**：以服务端状态为准（签到 `today_checked_in`、旅行 `state`/`daily_limit_reached`），本地 `lastDate` / `lastDepartDate` 仅用于减少请求，即使缓存丢失也不会重复领取。
+- **调度**：独立定时器，默认每 30 分钟巡检一次；失败按 `2^n` 退避（上限 2 小时）。签到在时间到达前不 aggressive 请求。开关、起始小时、间隔、目的地均可配置。
+- **隐私**：与用量模块共用同一凭据来源；token 只进请求头，不落盘、不进日志（沿用 `SafeLogger` 脱敏）。
 
 ## 关键实现决策
 
@@ -47,6 +57,8 @@ extension.ts → statusBar.ts / usageView.ts
 | 官方接口字段改名 | 配置项 `apiRemainingPath` / `apiTotalPath` / `apiUsedPath`，无需改代码 |
 | 接口域名或路径变化 | `apiProvider.ts` 顶部常量 `BASE` / `PATH_*` |
 | 登录快照格式变化 | `credentials.ts` 的 `fromLocalSnapshot()` |
+| 签到/旅行接口路径变化 | `apiProvider.ts` 顶部 `PATH_CHECKIN*` / `PATH_TRAVEL*` / `PATH_BUDDY*` 常量 |
+| 签到/旅行返回字段改名 | `apiProvider.ts` 奖励方法里的 `deepFind` 键名数组 |
 | 新增展示指标 | `types.ts` 的 `UsageSnapshot` + `usageView.ts` 的 `render()` |
 
 ## 刷新与错误状态机

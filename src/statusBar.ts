@@ -2,7 +2,8 @@ import * as vscode from 'vscode';
 import { getSettings } from './config';
 import { compact, formatCredit, formatPercent } from './format';
 import type { UsageService } from './usageService';
-import type { UsageSnapshot, CreditSummary } from './types';
+import type { RewardsService } from './rewardsService';
+import type { UsageSnapshot, CreditSummary, RewardSnapshot } from './types';
 
 const STATUS_CLICK_COMMAND = 'workbuddyUsage.statusClicked';
 
@@ -24,7 +25,7 @@ export class StatusBarController implements vscode.Disposable {
   private cooldownUntil = 0;
   private ticker: NodeJS.Timeout | undefined;
 
-  constructor(private readonly service: UsageService) {
+  constructor(private readonly service: UsageService, private readonly rewards?: RewardsService) {
     this.item = vscode.window.createStatusBarItem('workbuddyUsage.status', vscode.StatusBarAlignment.Right, 45);
     this.item.name = 'WorkBuddy Usage';
     this.item.command = STATUS_CLICK_COMMAND;
@@ -38,6 +39,9 @@ export class StatusBarController implements vscode.Disposable {
         }
       })
     );
+    if (rewards) {
+      this.disposables.push(rewards.onDidUpdate(() => this.render(this.service.getSnapshot())));
+    }
   }
 
   /** 状态栏悬浮窗中的刷新入口：带冷却，防止连续点击。 */
@@ -202,6 +206,20 @@ export class StatusBarController implements vscode.Disposable {
       tooltip.appendMarkdown(`输入 ${compact(t.inputTokens)} + 输出 ${compact(t.outputTokens)} = ${compact(t.inputTokens + t.outputTokens)} · 缓存命中 ${compact(t.cachedTokens)}（${formatPercent(hitRate)}）\n\n`);
       const updated = new Date(snapshot.generatedAt).toLocaleString();
       tooltip.appendMarkdown(`更新于 ${mdEscape(updated)}${snapshot.degraded ? ' · 部分数据源异常' : ''}\n\n`);
+    }
+
+    // 每日福利（签到 / 猫猫旅行）
+    const reward = this.rewards?.getSnapshot();
+    if (reward) {
+      tooltip.appendMarkdown('---\n\n**每日福利**　[立即执行](command:workbuddyUsage.runRewardsNow)\n\n');
+      const c = reward.checkin;
+      const t = reward.travel;
+      const checkinMark = c.lastAction === 'claimed' || c.lastAction === 'already' ? '$(check)' : '$(circle-outline)';
+      tooltip.appendMarkdown(`${checkinMark} 签到：${mdEscape(c.message)}${c.lastCredit > 0 ? `（+${c.lastCredit}）` : ''}\n\n`);
+      const travelMark = t.lastAction === 'claimed' ? '$(check)'
+        : t.lastAction === 'traveling' ? '$(sync~spin)'
+          : t.lastAction === 'error' ? '$(warning)' : '$(circle-outline)';
+      tooltip.appendMarkdown(`${travelMark} 旅行：${mdEscape(t.message)}${t.lastClaimDate ? ` · 最近领取 ${mdEscape(t.lastClaimDate)}` : ''}\n\n`);
     }
 
     tooltip.appendMarkdown('---\n\n');
