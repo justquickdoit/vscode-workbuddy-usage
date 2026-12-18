@@ -105,7 +105,8 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 
   private getHtml(webview: vscode.Webview): string {
     const nonce = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-    const csp = `default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${webview.cspSource} data:;`;
+    const csp = `default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${webview.cspSource} data:; font-src ${webview.cspSource};`;
+    const codiconUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'resources', 'codicons', 'codicon.css'));
 
     return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -114,6 +115,7 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>WorkBuddy Usage</title>
+<link href="${codiconUri}" rel="stylesheet" />
 <style>
   :root { --gap: 8px; }
   body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-editor-foreground); background: var(--vscode-editor-background); padding: 12px; margin: 0; line-height: 1.45; }
@@ -144,10 +146,9 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   .done { color: var(--vscode-charts-green, #23d18b); }
   .pending { color: var(--vscode-charts-yellow, #e5c07b); }
   .err { color: var(--vscode-charts-red, #f14c4c); }
-  /* 旅行进行中的转圈图标 */
-  .travel-spin { display: none; width: 11px; height: 11px; margin-left: 6px; vertical-align: -1px; border: 1.5px solid var(--vscode-panel-border); border-top-color: var(--vscode-charts-blue, #3794ff); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  /* 旅行进行中的转圈图标（与浮窗一致，使用 VS Code Codicon sync~spin） */
+  .travel-spin { display: none; font-size: 12px; margin-left: 6px; vertical-align: -2px; }
   .travel-spin.on { display: inline-block; }
-  @keyframes spin { to { transform: rotate(360deg); } }
   .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-bottom: 4px; }
   .card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 10px; background: var(--vscode-editorWidget-background); }
   .label { font-size: 10px; opacity: .72; letter-spacing: .3px; }
@@ -206,7 +207,7 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     </div>
     <div class="reward-sep"></div>
     <div class="reward-item">
-      <div class="reward-name">猫猫旅行<span class="travel-spin" id="travel-spin"></span></div>
+      <div class="reward-name">猫猫旅行<span class="codicon codicon-sync codicon-modifier-spin travel-spin" id="travel-spin"></span></div>
       <div class="reward-desc" id="reward-travel-desc">读取中…</div>
       <div class="reward-credit" id="reward-travel-credit"></div>
     </div>

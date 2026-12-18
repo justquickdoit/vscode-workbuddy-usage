@@ -220,6 +220,21 @@ export class StatusBarController implements vscode.Disposable {
         : t.lastAction === 'traveling' ? '$(sync~spin)'
           : t.lastAction === 'error' ? '$(warning)' : '$(circle-outline)';
       tooltip.appendMarkdown(`${travelMark} 旅行：${mdEscape(t.message)}${t.lastClaimDate ? ` · 最近领取 ${mdEscape(t.lastClaimDate)}` : ''}\n\n`);
+      const auto = reward.enabled && (reward.enabled.checkin || reward.enabled.travel);
+      if (auto && reward.nextCheckAt > 0) {
+        const leftMs = reward.nextCheckAt - Date.now();
+        let checkText: string;
+        if (leftMs <= 0) {
+          checkText = '即将检查';
+        } else {
+          const mins = Math.max(1, Math.ceil(leftMs / 60000));
+          const at = new Date(reward.nextCheckAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          checkText = `${at} · 约 ${mins} 分钟后`;
+        }
+        tooltip.appendMarkdown(`$(clock) 下次自动检查：${mdEscape(checkText)}\n\n`);
+      } else if (!auto) {
+        tooltip.appendMarkdown('$(clock) 自动检查已暂停\n\n');
+      }
     }
 
     tooltip.appendMarkdown('---\n\n');
