@@ -23,7 +23,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   service = new UsageService(local, api, context.globalState, logger);
   rewards = new RewardsService(api, context.globalState, logger);
-  const view = new UsageViewProvider(context.extensionUri, service, logger);
+  const view = new UsageViewProvider(context.extensionUri, service, rewards, logger);
 
   // 在 activate 早期同步注册视图 provider，确保 VS Code 恢复布局时 provider 已就绪。
   // viewId 使用全新 id，避免与 state.vscdb 中残留的旧 pane（dashboard/panel）冲突。

@@ -269,7 +269,19 @@
       ],
       "commandPalette": [
         {
+          "command": "workbuddyUsage.refresh",
+          "when": "false"
+        },
+        {
           "command": "workbuddyUsage.openDashboard",
+          "when": "false"
+        },
+        {
+          "command": "workbuddyUsage.runRewardsNow",
+          "when": "false"
+        },
+        {
+          "command": "workbuddyUsage.rewardsStatus",
           "when": "false"
         }
       ]

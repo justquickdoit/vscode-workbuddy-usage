@@ -2,8 +2,9 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { getSettings } from './config';
 import type { UsageService } from './usageService';
+import type { RewardsService } from './rewardsService';
 import type { SafeLogger } from './logger';
-import type { UsageSnapshot } from './types';
+import type { UsageSnapshot, RewardSnapshot } from './types';
 
 export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   public static readonly viewId = 'workbuddyUsage.overviewV2';
@@ -13,10 +14,12 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly service: UsageService,
+    private readonly rewards: RewardsService,
     private readonly logger: SafeLogger
   ) {
     this.disposables.push(
-      service.onDidUpdate((snapshot) => this.update(snapshot))
+      service.onDidUpdate((snapshot) => this.update(snapshot)),
+      rewards.onDidUpdate((snapshot) => this.updateRewards(snapshot))
     );
   }
 
@@ -52,12 +55,19 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
           case 'clearCache':
             await vscode.commands.executeCommand('workbuddyUsage.clearCache');
             break;
+          case 'runRewards':
+            await vscode.commands.executeCommand('workbuddyUsage.runRewardsNow');
+            break;
           case 'ready': {
             const settings = getSettings();
             void webviewView.webview.postMessage({ type: 'config', cooldownMs: settings.refreshCooldownSeconds * 1000, scanDays: settings.scanDays });
             const snapshot = this.service.getSnapshot();
             if (snapshot) {
               await webviewView.webview.postMessage({ type: 'update', snapshot });
+            }
+            const rewardSnapshot = this.rewards.getSnapshot();
+            if (rewardSnapshot) {
+              await webviewView.webview.postMessage({ type: 'rewards', snapshot: rewardSnapshot });
             }
             break;
           }
@@ -71,11 +81,21 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     if (snapshot) {
       void webviewView.webview.postMessage({ type: 'update', snapshot });
     }
+    const rewardSnapshot = this.rewards.getSnapshot();
+    if (rewardSnapshot) {
+      void webviewView.webview.postMessage({ type: 'rewards', snapshot: rewardSnapshot });
+    }
   }
 
   update(snapshot: UsageSnapshot): void {
     if (this.view) {
       void this.view.webview.postMessage({ type: 'update', snapshot });
+    }
+  }
+
+  updateRewards(snapshot: RewardSnapshot): void {
+    if (this.view) {
+      void this.view.webview.postMessage({ type: 'rewards', snapshot });
     }
   }
 
@@ -98,12 +118,34 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   :root { --gap: 8px; }
   body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-editor-foreground); background: var(--vscode-editor-background); padding: 12px; margin: 0; line-height: 1.45; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .head-left { min-width: 0; }
   h1 { font-size: 14px; margin: 0; letter-spacing: .3px; font-weight: 600; }
+  .head-sub { font-size: 10px; opacity: .55; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .icon-btn { width: 28px; height: 28px; line-height: 1; padding: 0; font-size: 15px; border-radius: 5px; }
   .row { display: flex; gap: 6px; flex-wrap: wrap; }
   button { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: 0; padding: 5px 10px; cursor: pointer; border-radius: 3px; font-size: 11px; }
   button:hover { background: var(--vscode-button-hoverBackground); }
   button:disabled { opacity: .5; cursor: not-allowed; }
   button.sec { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+  .primary-btn { width: 100%; padding: 8px 10px; font-size: 12px; font-weight: 600; border-radius: 5px; }
+  /* 每日福利卡片 */
+  .rewards-card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; background: linear-gradient(135deg, var(--vscode-editorWidget-background), var(--vscode-editor-background)); }
+  .rewards-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .rewards-title { font-size: 12px; font-weight: 650; }
+  .rewards-auto { font-size: 9px; font-weight: 500; padding: 1px 6px; border-radius: 8px; margin-left: 5px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); vertical-align: 1px; }
+  .rewards-time { font-size: 10px; opacity: .5; font-variant-numeric: tabular-nums; }
+  .rewards-body { display: flex; flex-direction: column; }
+  .reward-item { display: flex; align-items: center; gap: 9px; padding: 5px 0; }
+  .reward-icon { width: 26px; height: 26px; flex: 0 0 auto; display: grid; place-items: center; font-size: 14px; border-radius: 6px; background: var(--vscode-button-secondaryBackground); }
+  .reward-info { min-width: 0; flex: 1; }
+  .reward-name { font-size: 11px; font-weight: 600; }
+  .reward-desc { font-size: 10px; opacity: .65; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .reward-credit { font-size: 12px; font-weight: 650; color: var(--vscode-charts-green, #23d18b); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .reward-sep { height: 1px; background: var(--vscode-panel-border); opacity: .6; }
+  .rewards-foot { margin-top: 8px; }
+  .done { color: var(--vscode-charts-green, #23d18b); }
+  .pending { color: var(--vscode-charts-yellow, #e5c07b); }
+  .err { color: var(--vscode-charts-red, #f14c4c); }
   .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-bottom: 4px; }
   .card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 10px; background: var(--vscode-editorWidget-background); }
   .label { font-size: 10px; opacity: .72; letter-spacing: .3px; }
@@ -139,18 +181,44 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 </head>
 <body>
 <div class="head">
-  <h1>WorkBuddy 用量概览</h1>
-  <div class="row">
-    <button id="btn-refresh">⟳ 刷新</button>
-    <button id="btn-official" class="sec">官方用量</button>
-    <button id="btn-settings" class="sec">设置</button>
+  <div class="head-left">
+    <h1>📊 WorkBuddy 用量概览</h1>
+    <div class="head-sub" id="footer-head">—</div>
+  </div>
+  <button id="btn-refresh" class="icon-btn" title="刷新用量数据">⟳</button>
+</div>
+
+<div id="alerts"></div>
+
+<!-- 每日福利：签到与猫猫旅行的集中操作区 -->
+<div class="rewards-card" id="rewards-card">
+  <div class="rewards-head">
+    <div class="rewards-title">🎁 每日福利 <span class="rewards-auto" id="rewards-auto">自动</span></div>
+    <div class="rewards-time" id="rewards-time">—</div>
+  </div>
+  <div class="rewards-body">
+    <div class="reward-item" id="reward-checkin">
+      <div class="reward-icon">✅</div>
+      <div class="reward-info">
+        <div class="reward-name">每日签到</div>
+        <div class="reward-desc" id="reward-checkin-desc">读取中…</div>
+      </div>
+      <div class="reward-credit" id="reward-checkin-credit"></div>
+    </div>
+    <div class="reward-sep"></div>
+    <div class="reward-item" id="reward-travel">
+      <div class="reward-icon">🐱</div>
+      <div class="reward-info">
+        <div class="reward-name">猫猫旅行</div>
+        <div class="reward-desc" id="reward-travel-desc">读取中…</div>
+      </div>
+      <div class="reward-credit" id="reward-travel-credit"></div>
+    </div>
+  </div>
+  <div class="rewards-foot">
+    <button id="btn-rewards" class="primary-btn">⚡ 立即签到 · 派猫猫</button>
   </div>
 </div>
-<div class="row" style="margin-bottom:10px;">
-  <button id="btn-diagnostics" class="sec">复制诊断</button>
-  <button id="btn-clearcache" class="sec">清缓存重扫</button>
-</div>
-<div id="alerts"></div>
 
 <div class="kpis" id="kpis"></div>
 
@@ -193,6 +261,16 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 <div class="section">
   <div class="section-title">数据源状态</div>
   <div id="health" class="card muted"></div>
+</div>
+
+<div class="section">
+  <div class="section-title">更多操作</div>
+  <div class="row">
+    <button id="btn-official" class="sec">官方用量页</button>
+    <button id="btn-settings" class="sec">设置</button>
+    <button id="btn-diagnostics" class="sec">复制诊断</button>
+    <button id="btn-clearcache" class="sec">清缓存重扫</button>
+  </div>
 </div>
 
 <div class="foot" id="footer"></div>
@@ -375,8 +453,44 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     document.getElementById('alerts').innerHTML = alerts;
   }
 
+  function rewardCreditText(value) {
+    return value > 0 ? '+' + (Number.isInteger(value) ? value : value.toFixed(0)) : '';
+  }
+
+  function renderRewards(r) {
+    if (!r) { return; }
+    var c = r.checkin || {};
+    var t = r.travel || {};
+    var checkinDone = c.lastAction === 'claimed' || c.lastAction === 'already';
+    var travelDone = t.lastAction === 'claimed';
+    var checkinErr = c.lastAction === 'error';
+    var travelErr = t.lastAction === 'error';
+
+    var ci = document.getElementById('reward-checkin');
+    var ti = document.getElementById('reward-travel');
+    ci.querySelector('.reward-icon').textContent = checkinErr ? '⚠️' : (checkinDone ? '✅' : '🟡');
+    ti.querySelector('.reward-icon').textContent = travelErr ? '⚠️' : (travelDone ? '✅' : (t.state === 'traveling' ? '🚶' : '🐱'));
+    document.getElementById('reward-checkin-desc').textContent = c.message || '—';
+    document.getElementById('reward-travel-desc').textContent = t.message || '—';
+    var cc = document.getElementById('reward-checkin-credit');
+    var tc = document.getElementById('reward-travel-credit');
+    cc.textContent = rewardCreditText(c.lastCredit || 0);
+    tc.textContent = rewardCreditText(t.lastCredit || 0);
+    cc.className = 'reward-credit' + (cc.textContent ? ' done' : '');
+    tc.className = 'reward-credit' + (tc.textContent ? ' done' : '');
+    document.getElementById('reward-checkin-desc').className = 'reward-desc' + (checkinErr ? ' err' : (checkinDone ? ' done' : ' pending'));
+    document.getElementById('reward-travel-desc').className = 'reward-desc' + (travelErr ? ' err' : (travelDone ? ' done' : ' pending'));
+
+    var auto = r.enabled && (r.enabled.checkin || r.enabled.travel);
+    document.getElementById('rewards-auto').textContent = auto ? '自动' : '手动';
+    document.getElementById('rewards-auto').style.display = auto ? '' : 'none';
+    document.getElementById('rewards-time').textContent = r.generatedAt ? time(r.generatedAt) : '—';
+  }
+
   function render(s) {
     if (!s) { return; }
+    var fh = document.getElementById('footer-head');
+    if (fh) { fh.textContent = '模式 ' + esc(s.mode) + ' · 更新于 ' + time(s.generatedAt); }
     renderKpis(s);
     renderCredit(s);
     renderTodayModels(s);
@@ -402,6 +516,14 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   document.getElementById('btn-settings').addEventListener('click', function () { vscodeApi.postMessage({ type: 'settings' }); });
   document.getElementById('btn-diagnostics').addEventListener('click', function () { vscodeApi.postMessage({ type: 'diagnostics' }); });
   document.getElementById('btn-clearcache').addEventListener('click', function () { vscodeApi.postMessage({ type: 'clearCache' }); });
+  document.getElementById('btn-rewards').addEventListener('click', function () {
+    var btn = this;
+    btn.disabled = true;
+    var original = btn.textContent;
+    btn.textContent = '⏳ 执行中…';
+    vscodeApi.postMessage({ type: 'runRewards' });
+    setTimeout(function () { btn.disabled = false; btn.textContent = original; }, 4000);
+  });
 
   window.addEventListener('message', function (event) {
     var msg = event.data;
@@ -410,6 +532,8 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
       cooldownMs = Number(msg.cooldownMs) || 60000;
     } else if (msg.type === 'update') {
       render(msg.snapshot);
+    } else if (msg.type === 'rewards') {
+      renderRewards(msg.snapshot);
     }
   });
   vscodeApi.postMessage({ type: 'ready' });
