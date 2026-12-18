@@ -10,7 +10,7 @@
 
 插件图标以放大镜观察 WorkBuddy 官方猫咪形象，寓意「用量监控」，一眼即可与 WorkBuddy 关联：
 
-<p align="center"><img src="https://raw.githubusercontent.com/justquickdoit/vscode-workbuddy-usage/main/resources/icon.png" width="128" alt="WorkBuddy Usage 图标"></p>
+<p align="center"><img src="https://github.com/justquickdoit/vscode-workbuddy-usage/raw/refs/heads/main/resources/icon.png" width="128" alt="WorkBuddy Usage 图标"></p>
 
 **状态栏悬浮窗**：鼠标悬停右下角状态栏即可展开，积分余额、进度条、额度构成、今日消耗、Token 统计与每日福利集中在一处：
 
