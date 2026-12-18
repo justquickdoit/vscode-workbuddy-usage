@@ -13,6 +13,7 @@ import type {
   UsageTotals
 } from './types';
 import type { LocalTraceProvider } from './localTraceProvider';
+import type { VscodeLogProvider } from './vscodeLogProvider';
 import type { WorkbuddyApiProvider } from './apiProvider';
 import type { SafeLogger } from './logger';
 
@@ -32,6 +33,7 @@ export class UsageService implements vscode.Disposable {
 
   constructor(
     private readonly local: LocalTraceProvider,
+    private readonly vscodeLogs: VscodeLogProvider,
     private readonly api: WorkbuddyApiProvider,
     private readonly state: vscode.Memento,
     private readonly logger: SafeLogger
@@ -74,6 +76,7 @@ export class UsageService implements vscode.Disposable {
       this.state.update(WATERMARK_KEY, {})
     ]);
     this.snapshot = undefined;
+    this.vscodeLogs.reset();
     await this.refresh('manual');
   }
 
@@ -95,6 +98,21 @@ export class UsageService implements vscode.Disposable {
       billing.push(...api.billing);
       credits = api.credits;
       health.push(api.health);
+    }
+    if (settings.scanVscodeLogs && (settings.mode === 'local' || settings.mode === 'hybrid')) {
+      const logs = await this.vscodeLogs.collect(settings);
+      if (logs.records.length > 0) {
+        // 账单接口带模型名，日志只有 requestId；按 requestId 回填，保证「最近请求」显示正确模型。
+        const modelById = new Map(billing.filter((r) => r.requestId).map((r) => [r.requestId, r.model] as const));
+        for (const record of logs.records) {
+          const model = record.requestId ? modelById.get(record.requestId) : undefined;
+          if (model && model !== 'unknown') {
+            record.model = model;
+          }
+        }
+      }
+      records.push(...logs.records);
+      health.push(logs.health);
     }
 
     const snapshot = this.aggregate(records, billing, credits, health, settings.mode, settings.scanDays, settings.maxRecentRows, stamp);

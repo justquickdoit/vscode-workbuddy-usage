@@ -3,6 +3,7 @@ import { getSettings } from './config';
 import { CredentialManager } from './credentials';
 import { SafeLogger } from './logger';
 import { LocalTraceProvider } from './localTraceProvider';
+import { VscodeLogProvider } from './vscodeLogProvider';
 import { WorkbuddyApiProvider } from './apiProvider';
 import { UsageService } from './usageService';
 import { RewardsService } from './rewardsService';
@@ -19,9 +20,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   logger = new SafeLogger('WorkBuddy Usage');
   const credentials = new CredentialManager(context.secrets, logger);
   const local = new LocalTraceProvider(context.globalState, logger);
+  const vscodeLogs = new VscodeLogProvider(logger);
   const api = new WorkbuddyApiProvider(credentials, logger);
 
-  service = new UsageService(local, api, context.globalState, logger);
+  service = new UsageService(local, vscodeLogs, api, context.globalState, logger);
   rewards = new RewardsService(api, context.globalState, logger);
   const view = new UsageViewProvider(context.extensionUri, service, rewards, logger);
 
@@ -129,6 +131,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         scanDays: settings.scanDays,
         traceDir: settings.traceDir,
         projectsDir: settings.projectsDir,
+        scanVscodeLogs: settings.scanVscodeLogs,
+        vscodeLogDir: settings.vscodeLogDir,
         refreshIntervalSeconds: settings.refreshIntervalSeconds
       },
       health: snapshot?.health,

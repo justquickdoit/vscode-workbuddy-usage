@@ -26,7 +26,7 @@ export interface UsageRecord {
   outputTokens: number;
   cachedTokens: number;
   totalTokens: number;
-  source: 'trace' | 'projects';
+  source: 'trace' | 'projects' | 'vscode-log';
 }
 
 export interface BillingRow {
@@ -77,7 +77,7 @@ export interface RecentRow {
   model: string;
   tokens: number;
   credit?: number;
-  source: 'trace' | 'projects' | 'billing';
+  source: 'trace' | 'projects' | 'vscode-log' | 'billing';
 }
 
 export interface SourceHealth {
@@ -179,6 +179,8 @@ export interface ExtensionSettings {
   homeDir: string;
   traceDir: string;
   projectsDir: string;
+  vscodeLogDir: string;
+  scanVscodeLogs: boolean;
   authDir: string;
   scanProjects: boolean;
   scanDays: number;

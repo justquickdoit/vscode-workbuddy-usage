@@ -25,6 +25,9 @@ export function getSettings(): ExtensionSettings {
   const defaultAuth = process.env.LOCALAPPDATA
     ? path.join(process.env.LOCALAPPDATA, 'CodeBuddyExtension', 'Data', 'Public', 'auth')
     : path.join(os.homedir(), 'AppData', 'Local', 'CodeBuddyExtension', 'Data', 'Public', 'auth');
+  const defaultVscodeLogs = process.env.LOCALAPPDATA
+    ? path.join(process.env.LOCALAPPDATA, 'CodeBuddyExtension', 'Logs', 'VSCode')
+    : path.join(os.homedir(), 'AppData', 'Local', 'CodeBuddyExtension', 'Logs', 'VSCode');
 
   return {
     mode: c.get('mode', 'hybrid'),
@@ -36,6 +39,8 @@ export function getSettings(): ExtensionSettings {
     homeDir: home,
     traceDir: resolveUserPath(c.get<string>('traceDir', '')) || path.join(home, 'traces'),
     projectsDir: resolveUserPath(c.get<string>('projectsDir', '')) || path.join(home, 'projects'),
+    vscodeLogDir: resolveUserPath(c.get<string>('vscodeLogDir', '')) || defaultVscodeLogs,
+    scanVscodeLogs: c.get<boolean>('scanVscodeLogs', true),
     authDir: resolveUserPath(c.get<string>('authDir', '')) || defaultAuth,
     scanProjects: c.get<boolean>('scanProjects', true),
     scanDays: Math.max(0, c.get<number>('scanDays', 30)),

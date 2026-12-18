@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5
+
+### 修复
+
+- 修复 VS Code CodeBuddy 插件发起的 `deepseek-v4.1-flash` 等请求在「最近请求 / 今日各模型」中显示 Token=0 的问题。根因是这些请求只记入官方账单（含积分、不含 Token），Token 仅落在 VS Code 插件日志中，而原实现只扫描 WorkBuddy 桌面端的 trace / projects。
+- 新增只读的 VS Code 日志数据源：按 `requestId` 提取 `notifyStepEnd` 的用量，并取同一请求的最后一步（与桌面 trace 的展示口径一致），再从账单按 `requestId` 回填模型名。新增 `scanVscodeLogs` 与 `vscodeLogDir` 两项配置；清缓存会同步重置该源的缓存。
+- 说明：生成标题、提示词增强等辅助调用不产出用量日志，少数请求的 Token 仍会显示为 0，这属于上游日志缺口，非统计错误。
+
 ## 0.1.4
 
 ### 新增
