@@ -163,8 +163,10 @@ export interface TravelState {
 export interface RewardSnapshot {
   generatedAt: number;
   enabled: { checkin: boolean; travel: boolean };
-  /** 下一次自动巡检的计划时间戳（毫秒）。 */
+  /** 下一次自动巡检的计划时间戳（毫秒）。暂停到次日时指向次日恢复时间。 */
   nextCheckAt: number;
+  /** 今日福利已全部完成，自动巡检暂停至次日（nextCheckAt 为次日恢复时间）。 */
+  pausedUntilTomorrow?: boolean;
   checkin: CheckinState;
   travel: TravelState;
 }

@@ -16,6 +16,14 @@ function dateKey(ts: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** 次日恢复检查时间：不早于上午 9 点，并遵循 checkinHour，取 max(9, checkinHour):00。 */
+function nextDayResumeAt(now: number, settings: ExtensionSettings): number {
+  const d = new Date(now);
+  d.setDate(d.getDate() + 1);
+  d.setHours(Math.max(9, settings.checkinHour), 0, 0, 0);
+  return d.getTime();
+}
+
 function emptyCheckin(): CheckinState {
   return {
     lastDate: '',
@@ -48,6 +56,8 @@ function emptyTravel(): TravelState {
  * - 幂等优先：所有写操作以服务端状态为准，本地日期仅用于减少重复请求；重复触发不会重复领取。
  * - 状态机驱动旅行：arrived → 领取；idle 且未达上限 → 派遣；traveling → 跳过等待。
  * - 失败退避：连续失败时按 2^n 放慢巡检，上限 2 小时；成功即清零。
+ * - 当日收工：今日签到完成 + 今日已派猫/达上限，且无在途或待领取旅行时，暂停当日所有检查，
+ *   直接排程到次日不早于 9 点恢复（避免全天无意义轮询接口，也避免零点就开始检查）；跨日后自动重新开启检查。
  * - 不因窗口失焦而暂停：这是后台收益任务，与「用量刷新」的失焦暂停策略不同。
  */
 export class RewardsService implements vscode.Disposable {
@@ -105,6 +115,26 @@ export class RewardsService implements vscode.Disposable {
     return Math.min(2 * 60 * 60 * 1000, base * backoff);
   }
 
+  /**
+   * 判断今日是否还有需要自动执行的福利动作。
+   * 条件：启用的任务均已完成，且没有在途/待领取的旅行，且上一轮没有报错（失败需继续退避重试）。
+   */
+  private isTodayFinished(settings: ExtensionSettings, now = Date.now()): boolean {
+    const today = dateKey(now);
+    const { checkin, travel } = this.snapshot;
+    if ((settings.autoCheckin && checkin.lastAction === 'error')
+      || (settings.autoTravel && travel.lastAction === 'error')) {
+      return false;
+    }
+    const checkinDone = !settings.autoCheckin
+      || checkin.lastDate === today
+      || checkin.active === false;
+    const noPendingTravel = travel.state !== 'traveling' && travel.state !== 'arrived';
+    const travelDone = !settings.autoTravel
+      || (noPendingTravel && (travel.dailyLimitReached || travel.lastDepartDate === today));
+    return checkinDone && travelDone;
+  }
+
   private schedule(delayMs?: number): void {
     if (this.timer) {
       clearTimeout(this.timer);
@@ -113,11 +143,21 @@ export class RewardsService implements vscode.Disposable {
     const settings = getSettings();
     if (!settings.autoCheckin && !settings.autoTravel) {
       // 自动化关闭时不安排下一次巡检，倒计时显示为 0。
-      this.setNextCheck(0);
+      this.setNextCheck(0, false);
+      return;
+    }
+    if (this.isTodayFinished(settings)) {
+      // 今日福利已收工：不再轮询接口，直接等到次日恢复时间再开启检查。
+      const resumeAt = nextDayResumeAt(Date.now(), settings);
+      this.setNextCheck(resumeAt, true);
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        void this.runNow(false).then(() => this.schedule());
+      }, Math.max(1000, resumeAt - Date.now()));
       return;
     }
     const delay = delayMs ?? this.intervalMs();
-    this.setNextCheck(Date.now() + delay);
+    this.setNextCheck(Date.now() + delay, false);
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.runNow(false).then(() => this.schedule());
@@ -125,8 +165,8 @@ export class RewardsService implements vscode.Disposable {
   }
 
   /** 写入下次检查时间，持久化并通知面板刷新倒计时。 */
-  private setNextCheck(at: number): void {
-    this.snapshot = { ...this.snapshot, nextCheckAt: at };
+  private setNextCheck(at: number, pausedUntilTomorrow: boolean): void {
+    this.snapshot = { ...this.snapshot, nextCheckAt: at, pausedUntilTomorrow };
     void this.state.update(SNAPSHOT_KEY, this.snapshot);
     this.emitter.fire(this.snapshot);
   }
@@ -141,7 +181,20 @@ export class RewardsService implements vscode.Disposable {
         ...this.snapshot,
         generatedAt: Date.now(),
         enabled: { checkin: false, travel: false },
-        nextCheckAt: 0
+        nextCheckAt: 0,
+        pausedUntilTomorrow: false
+      };
+      this.emitter.fire(this.snapshot);
+      return this.snapshot;
+    }
+
+    // 自动触发时若今日已完成则直接跳过，避免任何接口请求（手动 force 仍可执行）。
+    if (!force && this.isTodayFinished(settings)) {
+      this.logger.info('今日签到与猫猫旅行已完成，跳过本次巡检，次日再开启检查');
+      this.snapshot = {
+        ...this.snapshot,
+        generatedAt: Date.now(),
+        enabled: { checkin: settings.autoCheckin, travel: settings.autoTravel }
       };
       this.emitter.fire(this.snapshot);
       return this.snapshot;
@@ -290,6 +343,7 @@ export class RewardsService implements vscode.Disposable {
       generatedAt: now,
       enabled: { checkin: settings.autoCheckin, travel: settings.autoTravel },
       nextCheckAt: this.snapshot.nextCheckAt,
+      pausedUntilTomorrow: false,
       checkin,
       travel
     };

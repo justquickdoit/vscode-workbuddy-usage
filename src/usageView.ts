@@ -460,11 +460,21 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   }
 
   var nextCheckAt = 0;
+  var nextCheckPaused = false;
   var countdownTicker = null;
 
   function updateCountdown() {
     var el = document.getElementById('rewards-countdown');
     if (!nextCheckAt || !el) { if (el) { el.textContent = '已暂停'; } return; }
+    if (nextCheckPaused) {
+      var resume = new Date(nextCheckAt);
+      var midnight = new Date(resume.getFullYear(), resume.getMonth(), resume.getDate()).getTime();
+      if (Date.now() >= midnight) { el.textContent = '新的一天 · 等待检查'; return; }
+      var hh = String(resume.getHours()).padStart(2, '0');
+      var mm = String(resume.getMinutes()).padStart(2, '0');
+      el.textContent = '今日已完成 · 明日 ' + hh + ':' + mm + ' 恢复';
+      return;
+    }
     var left = nextCheckAt - Date.now();
     if (left <= 0) { el.textContent = '检查中…'; return; }
     var mins = Math.floor(left / 60000);
@@ -498,6 +508,7 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     document.getElementById('rewards-auto').textContent = auto ? '自动' : '手动';
     document.getElementById('rewards-auto').style.display = auto ? '' : 'none';
     nextCheckAt = Number(r.nextCheckAt) || 0;
+    nextCheckPaused = Boolean(r.pausedUntilTomorrow);
     updateCountdown();
     if (!countdownTicker) {
       countdownTicker = setInterval(updateCountdown, 1000);

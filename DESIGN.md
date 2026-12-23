@@ -35,6 +35,7 @@ extension.ts → statusBar.ts / usageView.ts
 - **旅行**：三态状态机 `idle →（depart）→ traveling →（到账）arrived →（claim）→ idle`。`idle` 且未达每日上限且当天未派过才派发；`traveling` 跳过；`arrived` 领取奖励。首次派发前检测有无 active buddy，无则同意协议 + 领养。派遣时 `buddy_id` 取 `buddy/info` 的 `instance_id`。
 - **幂等依据**：以服务端状态为准（签到 `today_checked_in`、旅行 `state`/`daily_limit_reached`），本地 `lastDate` / `lastDepartDate` 仅用于减少请求，即使缓存丢失也不会重复领取。
 - **调度**：独立定时器，默认每 30 分钟巡检一次；失败按 `2^n` 退避（上限 2 小时）。签到在时间到达前不 aggressive 请求。开关、起始小时、间隔、目的地均可配置。
+- **当日收工**：今日签到已完成、今日已派猫/达上限，且无在途或待领取旅行（且启用项无报错）时，暂停当日全部巡检，直接排程到次日 `max(9, checkinHour):00` 恢复，不再产生无效接口请求；次日到点自动重新开启检查。手动「立即签到 · 派猫猫」仍可在暂停期间执行。
 - **隐私**：与用量模块共用同一凭据来源；token 只进请求头，不落盘、不进日志（沿用 `SafeLogger` 脱敏）。
 
 ## 关键实现决策

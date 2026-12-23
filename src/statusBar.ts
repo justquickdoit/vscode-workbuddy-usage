@@ -234,7 +234,13 @@ export class StatusBarController implements vscode.Disposable {
       if (auto && reward.nextCheckAt > 0) {
         const leftMs = reward.nextCheckAt - Date.now();
         let checkText: string;
-        if (leftMs <= 0) {
+        if (reward.pausedUntilTomorrow) {
+          const resume = new Date(reward.nextCheckAt);
+          const midnight = new Date(resume.getFullYear(), resume.getMonth(), resume.getDate()).getTime();
+          checkText = Date.now() >= midnight
+            ? '新的一天，等待恢复检查'
+            : `今日福利已完成，明日 ${resume.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} 恢复`;
+        } else if (leftMs <= 0) {
           checkText = '即将检查';
         } else {
           const mins = Math.max(1, Math.ceil(leftMs / 60000));
