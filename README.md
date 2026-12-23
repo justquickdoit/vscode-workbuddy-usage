@@ -3,6 +3,8 @@
 在 VS Code 里随时看到 WorkBuddy 的**积分余额、今日消耗、Token 用量和近期趋势**。不用离开编辑器，也不用反复打开网页查用量。
 
 > 适合每一位日常使用 WorkBuddy 的朋友。装上即用，数据以本机为主，界面常驻状态栏与侧边栏。
+>
+> **VS Code 扩展市场**：[WorkBuddy Usage · yxdamo.workbuddy-usage](https://marketplace.visualstudio.com/items?itemName=yxdamo.workbuddy-usage)
 
 ---
 
