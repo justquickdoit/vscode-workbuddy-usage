@@ -300,7 +300,11 @@ export class UsageViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     var d = new Date(ts);
     return isNaN(d.getTime()) ? '-' : d.toLocaleString();
   }
-  function shortId(id) { return id ? esc(String(id).slice(0, 8)) : '-'; }
+  function shortId(id) {
+    if (!id) { return '-'; }
+    var full = String(id);
+    return '<span title="' + esc(full) + '">' + esc(full.slice(0, 12)) + '</span>';
+  }
   function expiryText(ts) {
     if (!ts) { return '无到期时间'; }
     var diff = ts - Date.now();

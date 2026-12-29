@@ -113,6 +113,19 @@ function isDescendant(parent: Record<string, any>, child: Record<string, any>, d
   return false;
 }
 
+/**
+ * 同一行 jsonl 常同时包含 providerData.rawUsage、providerData.usage、message.usage 三份等价用量，
+ * 它们互不为祖先，仅过滤父子关系会保留三份，导致 Token 与请求数约 3 倍虚高。按签名合并。
+ */
+function candidateSignature(root: unknown, candidate: Record<string, any>): string {
+  const ts = readTimestamp(root, candidate);
+  const requestId = readString(root, candidate, ['conversationRequestId', 'requestId', 'request_id', 'traceId', 'apiRequestId']) ?? '';
+  const input = num(candidate.totalInputTokens ?? candidate.inputTokens ?? candidate.input_tokens ?? candidate.promptTokens ?? candidate.prompt_tokens);
+  const output = num(candidate.totalOutputTokens ?? candidate.outputTokens ?? candidate.output_tokens ?? candidate.completionTokens ?? candidate.completion_tokens);
+  const total = num(candidate.totalTokens ?? candidate.total_tokens ?? candidate.total) || input + output;
+  return `${requestId}|${ts}|${input}|${output}|${total}`;
+}
+
 function readCached(candidate: Record<string, any>): number {
   const direct = num(
     candidate.totalCachedTokens ??
@@ -183,14 +196,17 @@ export class LocalTraceProvider {
     }
     const cutoff = settings.scanDays > 0 ? Date.now() - settings.scanDays * 24 * 60 * 60 * 1000 : 0;
 
-    const targets: Array<{ dir: string; kind: 'trace' | 'projects' }> = [
+    const targets: Array<{ dir: string; kind: 'trace' | 'projects' | 'cli-projects' }> = [
       { dir: settings.traceDir, kind: 'trace' }
     ];
     if (settings.scanProjects) {
       targets.push({ dir: settings.projectsDir, kind: 'projects' });
     }
+    if (settings.scanCliProjects) {
+      targets.push({ dir: settings.cliProjectsDir, kind: 'cli-projects' });
+    }
 
-    const files: Array<{ file: string; kind: 'trace' | 'projects' }> = [];
+    const files: Array<{ file: string; kind: 'trace' | 'projects' | 'cli-projects' }> = [];
     const missing: string[] = [];
     for (const target of targets) {
       try {
@@ -232,9 +248,17 @@ export class LocalTraceProvider {
             try {
               const root = JSON.parse(line);
               const allCandidates = findUsageCandidates(root);
-              const candidates = allCandidates.filter(
+              const innermost = allCandidates.filter(
                 (candidate) => !allCandidates.some((other) => other !== candidate && isDescendant(candidate, other))
               );
+              const distinct = new Map<string, Record<string, any>>();
+              for (const candidate of innermost) {
+                const sig = candidateSignature(root, candidate);
+                if (!distinct.has(sig)) {
+                  distinct.set(sig, candidate);
+                }
+              }
+              const candidates = [...distinct.values()];
               if (candidates.length === 0) {
                 // 仅当存在非零 token 值却没解析出用量时，才算真正的字段漂移。
                 // trace_start/trace_end 的 totalTokens=0 属正常元数据，忽略。
@@ -291,7 +315,7 @@ export class LocalTraceProvider {
   private toRecord(
     root: unknown,
     candidate: Record<string, any>,
-    kind: 'trace' | 'projects',
+    kind: 'trace' | 'projects' | 'cli-projects',
     sessionId: string
   ): UsageRecord | undefined {
     const input = num(candidate.totalInputTokens ?? candidate.inputTokens ?? candidate.input_tokens ?? candidate.promptTokens ?? candidate.prompt_tokens);
@@ -318,7 +342,7 @@ export class LocalTraceProvider {
     };
   }
 
-  private async listFiles(dir: string, kind: 'trace' | 'projects'): Promise<string[]> {
+  private async listFiles(dir: string, kind: 'trace' | 'projects' | 'cli-projects'): Promise<string[]> {
     const result: string[] = [];
     const walk = async (current: string, depth: number): Promise<void> => {
       if (depth > 4 || result.length >= MAX_FILES) {

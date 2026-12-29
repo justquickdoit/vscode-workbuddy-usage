@@ -426,7 +426,11 @@ export class WorkbuddyApiProvider {
         }
         let maxTime = cursor;
         for (const row of list) {
-          rows.set(row.requestId || `${row.requestTime}-${row.model}-${row.credit}`, row);
+          // 同一 requestId 可能对应多条不同时间/积分的分期结算记录，不能按 requestId 覆盖，否则会少算积分。
+          const key = row.requestId
+            ? `${row.requestId}|${row.requestTime}`
+            : `${row.requestTime}-${row.model}-${row.credit}`;
+          rows.set(key, row);
           if (row.requestTime > maxTime) {
             maxTime = row.requestTime;
           }

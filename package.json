@@ -2,7 +2,7 @@
   "name": "workbuddy-usage",
   "displayName": "WorkBuddy Usage",
   "description": "在 VS Code 中展示 WorkBuddy 的积分余额、额度构成、Token 消耗与用量统计（本地优先、凭据安全）",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "publisher": "yxdamo",
   "license": "MIT",
   "icon": "resources/icon.png",
@@ -139,6 +139,16 @@
           "type": "boolean",
           "default": true,
           "description": "是否同时扫描 projects 下的会话 jsonl（用于请求级 Token 与 requestId）。"
+        },
+        "workbuddyUsage.scanCliProjects": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否扫描 CodeBuddy CLI / Orca 派发会话的 jsonl（~/.codebuddy/projects），补齐 CLI 请求的 Token 与 requestId。"
+        },
+        "workbuddyUsage.cliProjectsDir": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "CodeBuddy CLI 会话 jsonl 目录，留空则使用 `~/.codebuddy/projects`。支持 `~` 开头。"
         },
         "workbuddyUsage.scanVscodeLogs": {
           "type": "boolean",

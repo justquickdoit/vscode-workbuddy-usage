@@ -14,6 +14,7 @@
 
 ```
 UsageRecord { ts, requestId?, model?, inputTokens, outputTokens, cachedTokens, totalTokens, source }
+// source: 'trace' | 'projects' | 'cli-projects' | 'vscode-log'
 BillingRow  { requestId, credit, model, client, requestTime }
 CreditSummary { remaining, total, used, percent, packages[], updatedAt }
 UsageSnapshot { generatedAt, mode, credits?, totals, byDay[], byModel[], recent[], health[], degraded }
@@ -27,7 +28,7 @@ extension.ts → statusBar.ts / usageView.ts
              → rewardsService.ts → apiProvider.ts → credentials.ts
 ```
 
-依赖单向：`usageService` / `rewardsService` 只依赖 Provider 接口语义，不关心文件/HTTP 细节。`rewardsService` 复用 `apiProvider` 的鉴权请求（含 401/403 令牌刷新），自身只负责调度与幂等状态机。新增数据源（例如 CodeBuddy CLI）时只需新增 Provider，不改 UI。
+依赖单向：`usageService` / `rewardsService` 只依赖 Provider 接口语义，不关心文件/HTTP 细节。`rewardsService` 复用 `apiProvider` 的鉴权请求（含 401/403 令牌刷新），自身只负责调度与幂等状态机。CodeBuddy CLI / Orca 会话已作为 `cli-projects` 数据源接入 `localTraceProvider`，与桌面端 trace/projects 共用解析与去重逻辑。
 
 ## 每日福利自动化（0.1.4+）
 
@@ -53,7 +54,7 @@ extension.ts → statusBar.ts / usageView.ts
 
 | 变更 | 修改位置 |
 | --- | --- |
-| trace 目录变化 | `config.ts` 默认值或配置项 `traceDir` |
+| trace / CLI 目录变化 | `config.ts` 默认值或配置项 `traceDir` / `cliProjectsDir` |
 | trace 字段改名 | `localTraceProvider.ts` 的 `findUsageCandidates` / `toRecord` |
 | 官方接口字段改名 | 配置项 `apiRemainingPath` / `apiTotalPath` / `apiUsedPath`，无需改代码 |
 | 接口域名或路径变化 | `apiProvider.ts` 顶部常量 `BASE` / `PATH_*` |

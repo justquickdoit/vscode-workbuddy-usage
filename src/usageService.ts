@@ -233,32 +233,70 @@ export class UsageService implements vscode.Disposable {
       .sort((a, b) => b.tokens - a.tokens);
 
     const recentMap = new Map<string, RecentRow>();
+    const localByRequestId = new Map<string, RecentRow>();
     for (const r of inRange) {
-      const key = r.requestId || `${r.ts}-${r.model}-${r.totalTokens}`;
-      recentMap.set(key, {
+      const key = r.requestId ? `local|${r.requestId}` : `local|${r.ts}-${r.model}-${r.totalTokens}`;
+      const row: RecentRow = {
         time: r.ts,
         requestId: r.requestId ?? '',
         model: r.model ?? 'unknown',
         tokens: r.totalTokens,
         source: r.source
-      });
-    }
-    for (const r of billingInRange) {
-      const key = r.requestId || `${r.requestTime}-${r.model}-${r.credit}`;
-      const existing = recentMap.get(key);
-      if (existing) {
-        existing.credit = r.credit;
-        existing.source = 'billing';
-      } else {
-        recentMap.set(key, {
-          time: r.requestTime,
-          requestId: r.requestId,
-          model: r.model,
-          tokens: 0,
-          credit: r.credit,
-          source: 'billing'
-        });
+      };
+      const prev = recentMap.get(key);
+      if (!prev || row.time >= prev.time) {
+        recentMap.set(key, row);
       }
+      if (r.requestId) {
+        const prevById = localByRequestId.get(r.requestId);
+        if (!prevById || row.time >= prevById.time) {
+          localByRequestId.set(r.requestId, row);
+        }
+      }
+    }
+    // 账单同一 requestId 可能对应多条不同时间/积分的分期记录：按 (requestId, requestTime) 分别保留，
+    // 本地 Token 只挂到时间最接近的那一条，避免积分被覆盖或 Token 被重复显示。
+    const billingByRequestId = new Map<string, BillingRow[]>();
+    for (const r of billingInRange) {
+      const key = r.requestId
+        ? `billing|${r.requestId}|${r.requestTime}`
+        : `billing|${r.requestTime}-${r.model}-${r.credit}`;
+      recentMap.set(key, {
+        time: r.requestTime,
+        requestId: r.requestId,
+        model: r.model,
+        tokens: 0,
+        credit: r.credit,
+        source: 'billing'
+      });
+      if (r.requestId) {
+        const list = billingByRequestId.get(r.requestId) ?? [];
+        list.push(r);
+        billingByRequestId.set(r.requestId, list);
+      }
+    }
+    for (const [requestId, rows] of billingByRequestId) {
+      const local = localByRequestId.get(requestId);
+      if (!local || rows.length === 0) continue;
+      let best: BillingRow | undefined;
+      let bestDiff = Infinity;
+      for (const row of rows) {
+        const diff = Math.abs(row.requestTime - local.time);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = row;
+        }
+      }
+      if (!best) continue;
+      const target = recentMap.get(`billing|${best.requestId}|${best.requestTime}`);
+      if (target) {
+        target.tokens = local.tokens;
+        if (local.model && local.model !== 'unknown') {
+          target.model = local.model;
+        }
+        target.source = local.source;
+      }
+      recentMap.delete(`local|${requestId}`);
     }
     const recent = [...recentMap.values()].sort((a, b) => b.time - a.time).slice(0, maxRecentRows);
 

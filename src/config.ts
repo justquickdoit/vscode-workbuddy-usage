@@ -39,6 +39,8 @@ export function getSettings(): ExtensionSettings {
     homeDir: home,
     traceDir: resolveUserPath(c.get<string>('traceDir', '')) || path.join(home, 'traces'),
     projectsDir: resolveUserPath(c.get<string>('projectsDir', '')) || path.join(home, 'projects'),
+    cliProjectsDir: resolveUserPath(c.get<string>('cliProjectsDir', '')) || path.join(os.homedir(), '.codebuddy', 'projects'),
+    scanCliProjects: c.get<boolean>('scanCliProjects', true),
     vscodeLogDir: resolveUserPath(c.get<string>('vscodeLogDir', '')) || defaultVscodeLogs,
     scanVscodeLogs: c.get<boolean>('scanVscodeLogs', true),
     authDir: resolveUserPath(c.get<string>('authDir', '')) || defaultAuth,

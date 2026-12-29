@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.8
+
+### 修复
+
+- 修复官方账单中同一 `requestId` 对应多条不同时间/积分的分期结算记录时，被按 `requestId` 覆盖去重而少算积分的问题。现按 `(requestId, requestTime)` 保留全部账单行；「最近请求」按时间就近将本地 Token 挂到对应账单行，避免重复显示。
+- 修复本机会话 jsonl 中 `providerData.rawUsage`、`providerData.usage`、`message.usage` 三份等价用量被重复计数，导致 Token 与请求数约 3 倍虚高的问题；现按 `(requestId, 时间, 输入/输出/总量)` 签名去重。
+
+### 新增
+
+- 新增 CodeBuddy CLI / Orca 派发会话数据源：只读扫描 `~/.codebuddy/projects/**/*.jsonl`，与账单按 `requestId` 合并，补齐 CLI 请求的 Token 与请求级明细。可通过 `scanCliProjects` 关闭、`cliProjectsDir` 自定义路径。
+- 「最近请求」的请求 ID 展示由 8 位扩至 12 位，鼠标悬停可查看完整 ID，避免同前缀请求混淆。
+
 ## 0.1.7
 
 ### 体验改进
