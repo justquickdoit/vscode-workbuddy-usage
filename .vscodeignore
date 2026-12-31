@@ -8,3 +8,5 @@ node_modules/**
 *.vsix
 .preview/**
 DESIGN.md
+workbuddy-usage-orca/**
+dist/**
